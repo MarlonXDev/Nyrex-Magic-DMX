@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.1] - 2026-12-15
+- New: Shortcuts in the console edit mode: Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D, Delete, arrow keys and Esc
+- New: Undo and redo in the console edit mode with Ctrl+Z and Ctrl+Y, also as buttons
+- New: Copied widgets can be pasted into another show
+- New: The console page is moved with the right mouse button or the mouse wheel and goes on as far as needed, with a button back to the start
+- New: Moving heads and lights of an effect can be ticked directly at its console button, also for all movement buttons of a page at once
+- New: Simple Desk values can be typed after a double-click on the number
+- New: Simple Desk values can be shown in percent or as 0–255
+- Fix: The right mouse button no longer presses console buttons or moves faders
+
 ## [0.3.0] - 2026-12-15
 - New: MIDI controller support: switch devices on under Settings > Controllers, teach pads and faders to console widgets, pads light up while their function runs
 - New: Presets for the virtual console: ready-made rows for brightness, colors, positions, movements and effects, or a whole preset page, with a short explanation on first use

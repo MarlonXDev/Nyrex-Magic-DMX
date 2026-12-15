@@ -202,6 +202,7 @@ The virtual console is where you play the show. It can have several pages; switc
 - Click a **button** to start or stop its function. A running function has a lit light and a colored frame.
 - Drag a **fader** up or down.
 - Drag in an **XY pad** to move moving heads.
+- Hold the **right mouse button** and drag to move around the page; the page goes on to the right and down as far as you need. The mouse wheel scrolls (with Shift sideways), **Back to start** at the bottom right jumps back. This works in edit mode too.
 - Click a color in a **color picker**; **Off** gives the fixtures back to the show.
 - In a **cue list**, click a step to jump to it, use ◀ ▶ to go back or on, ■ to stop.
 
@@ -211,9 +212,11 @@ Press **Edit** at the top right. Now you can:
 
 - **Add** widgets with the buttons in the second row.
 - **Move** a widget by dragging it, **resize** it by dragging its bottom right corner. Everything snaps to the grid (change the grid size next to it).
-- **Select** a widget to set it up in the panel on the right: caption, color, position, size, what it does, its hotkey and external control.
+- **Select** a widget to set it up in the panel on the right: caption, color, position, size, what it does, its hotkey and external control. For a button that starts an effect, the panel also lists the fixtures of that effect, so moving heads for a movement can be ticked right there; **Use for all movement buttons on this page** copies the list to the other effect buttons of the same kind.
 - Add pages with **+**, rename them in **Page name**, remove them with **Delete page**.
 - **Buttons for all functions** adds a button for every function that has none on this page yet.
+
+Keyboard shortcuts in edit mode: **Ctrl+C** copy, **Ctrl+X** cut, **Ctrl+V** paste, **Ctrl+D** duplicate, **Ctrl+Z** undo, **Ctrl+Y** or **Ctrl+Shift+Z** redo, **Delete** or **Backspace** removes the selected widget, the **arrow keys** move it by one grid step (with Shift by five), **Esc** clears the selection. Copied widgets can also be pasted into another show. **Undo** and **Redo** are also buttons in the edit row.
 
 Press **Done** to play again.
 
@@ -238,7 +241,7 @@ Presets are ready-made rows of buttons. In edit mode open **Presets** in the sec
 - **Effect row**: ten color and intensity effects.
 - **New page with all presets** makes a page with all five rows.
 
-Click a preset to switch it on, click it again to give the fixtures back to the show. In each row only one preset is on at a time, so brightness, color and position can be combined. A row uses all fitting fixtures of your show when it is made. To change them, press **Edit**, click the preset and tick the fixtures on the right; **Use these fixtures for the whole row** copies the list to the other buttons of the row. Movement and effect buttons start effects; their fixtures are set on the Functions tab. A yellow **!** on a preset means it has no fixtures yet. The **?** next to Presets shows this explanation again.
+Click a preset to switch it on, click it again to give the fixtures back to the show. In each row only one preset is on at a time, so brightness, color and position can be combined. A row uses all fitting fixtures of your show when it is made. To change them, press **Edit**, click the preset and tick the fixtures on the right; **Use these fixtures for the whole row** copies the list to the other buttons of the row. Movement and effect buttons start effects; select such a button in edit mode to tick its moving heads or lights on the right, or use the Functions tab. A yellow **!** on a preset means it has no fixtures yet. The **?** next to Presets shows this explanation again.
 
 ### Hotkeys for widgets
 
@@ -274,6 +277,9 @@ Every fixture has a frame around its faders with its name and channel range on t
 - Drag a fader, or use the **mouse wheel** over it (Shift for steps of 10).
 - **Right-click** a fader for full, half, zero or release.
 - **Double-click** releases the channel.
+- **Double-click the number** under a fader to type a value, then press Enter (Esc cancels).
+
+**Values as** at the top right switches all desk numbers between DMX values (0–255) and percent; typed values use the same unit.
 
 A channel you touched on the desk **overrides the whole show** and is marked orange; the counter in the toolbar shows how many are held. **Release universe** and **Release all universes** give them back. The grey fill inside a fader shows what actually goes out.
 

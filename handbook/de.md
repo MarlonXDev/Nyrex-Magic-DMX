@@ -202,6 +202,7 @@ Auf der Virtual Console spielst du die Show. Sie kann mehrere Seiten haben; umsc
 - Klick einen **Button**, um seine Funktion zu starten oder zu stoppen. Eine laufende Funktion hat ein leuchtendes Licht und einen farbigen Rahmen.
 - Einen **Fader** hoch oder runter ziehen.
 - In einem **XY-Pad** ziehen, um Moving Heads zu bewegen.
+- Mit gedrückter **rechter Maustaste** ziehen, um dich auf der Seite zu bewegen; die Seite geht nach rechts und unten so weit weiter, wie du brauchst. Das Mausrad scrollt (mit Shift seitwärts), **Zurück zum Anfang** unten rechts springt zurück. Das geht auch im Bearbeiten-Modus.
 - In einem **Farbwähler** eine Farbe klicken; **Aus** gibt die Fixtures an die Show zurück.
 - In einer **Cue-Liste** einen Schritt anklicken, um hinzuspringen, ◀ ▶ für zurück und weiter, ■ für Stopp.
 
@@ -211,9 +212,11 @@ Drück oben rechts **Bearbeiten**. Jetzt kannst du:
 
 - Widgets mit den Knöpfen in der zweiten Zeile **hinzufügen**.
 - Ein Widget durch Ziehen **verschieben** und an der Ecke unten rechts in der **Größe ändern**. Alles rastet am Raster ein (Rastergröße daneben).
-- Ein Widget **auswählen** und rechts einstellen: Beschriftung, Farbe, Position, Größe, was es tut, Hotkey und externe Steuerung.
+- Ein Widget **auswählen** und rechts einstellen: Beschriftung, Farbe, Position, Größe, was es tut, Hotkey und externe Steuerung. Bei einem Button, der einen Effekt startet, stehen rechts auch die Fixtures dieses Effekts, so lassen sich die Moving Heads für ein Movement direkt dort anhaken; **Für alle Movement-Buttons auf dieser Seite nutzen** kopiert die Liste auf die anderen Effekt-Buttons derselben Art.
 - Seiten mit **+** hinzufügen, unter **Seitenname** umbenennen und mit **Seite löschen** entfernen.
 - **Buttons für alle Funktionen** legt für jede Funktion, die auf dieser Seite noch keinen Button hat, einen an.
+
+Tastenkürzel im Bearbeiten-Modus: **Strg+C** kopieren, **Strg+X** ausschneiden, **Strg+V** einfügen, **Strg+D** duplizieren, **Strg+Z** rückgängig, **Strg+Y** oder **Strg+Shift+Z** wiederholen, **Entf** oder **Rücktaste** löscht das gewählte Widget, die **Pfeiltasten** verschieben es um einen Rasterschritt (mit Shift um fünf), **Esc** hebt die Auswahl auf. Kopierte Widgets lassen sich auch in eine andere Show einfügen. **Rückgängig** und **Wiederholen** gibt es auch als Knöpfe in der Bearbeiten-Zeile.
 
 Mit **Fertig** wieder spielen.
 
@@ -238,7 +241,7 @@ Presets sind fertige Button-Reihen. Im Bearbeiten-Modus in der zweiten Zeile **P
 - **Effekt-Reihe**: zehn Farb- und Helligkeitseffekte.
 - **Neue Seite mit allen Presets** legt eine Seite mit allen fünf Reihen an.
 
-Ein Klick schaltet ein Preset ein, nochmal klicken gibt die Fixtures an die Show zurück. In jeder Reihe ist immer nur ein Preset an, so lassen sich Helligkeit, Farbe und Position kombinieren. Eine Reihe nutzt beim Anlegen alle passenden Fixtures deiner Show. Zum Ändern **Bearbeiten** drücken, das Preset anklicken und rechts die Fixtures anhaken; **Diese Fixtures für die ganze Reihe nutzen** kopiert die Liste auf die anderen Buttons der Reihe. Movement- und Effekt-Buttons starten Effekte; deren Fixtures stellst du im Tab Funktionen ein. Ein gelbes **!** auf einem Preset heißt, dass es noch keine Fixtures hat. Das **?** neben Presets zeigt diese Erklärung nochmal.
+Ein Klick schaltet ein Preset ein, nochmal klicken gibt die Fixtures an die Show zurück. In jeder Reihe ist immer nur ein Preset an, so lassen sich Helligkeit, Farbe und Position kombinieren. Eine Reihe nutzt beim Anlegen alle passenden Fixtures deiner Show. Zum Ändern **Bearbeiten** drücken, das Preset anklicken und rechts die Fixtures anhaken; **Diese Fixtures für die ganze Reihe nutzen** kopiert die Liste auf die anderen Buttons der Reihe. Movement- und Effekt-Buttons starten Effekte; wähl so einen Button im Bearbeiten-Modus aus und hak rechts seine Moving Heads oder Lampen an, oder nutze den Tab Funktionen. Ein gelbes **!** auf einem Preset heißt, dass es noch keine Fixtures hat. Das **?** neben Presets zeigt diese Erklärung nochmal.
 
 ### Hotkeys für Widgets
 
@@ -274,6 +277,9 @@ Jedes Fixture hat einen Rahmen um seine Fader mit Name und Kanalbereich oben, un
 - Fader ziehen, oder das **Mausrad** darüber nutzen (Shift für 10er-Schritte).
 - **Rechtsklick** auf einen Fader für voll, halb, null oder freigeben.
 - **Doppelklick** gibt den Kanal frei.
+- **Doppelklick auf die Zahl** unter einem Fader, um einen Wert einzutippen, dann Enter (Esc bricht ab).
+
+**Werte als** oben rechts schaltet alle Desk-Zahlen zwischen DMX-Werten (0–255) und Prozent um; eingetippte Werte nutzen dieselbe Einheit.
 
 Ein Kanal, den du am Desk angefasst hast, **überschreibt die ganze Show** und ist orange markiert; der Zähler in der Leiste zeigt, wie viele gehalten werden. **Universum freigeben** und **Alle Universen freigeben** geben sie zurück. Die graue Füllung im Fader zeigt, was wirklich rausgeht.
 

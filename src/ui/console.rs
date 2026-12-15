@@ -14,6 +14,204 @@ pub struct State {
     drag_accum: Vec2,
     rename: Option<String>,
     pub preset_help: bool,
+    undo: Vec<Snapshot>,
+    redo: Vec<Snapshot>,
+    base: Option<Snapshot>,
+    was_edit: bool,
+    clip: Vec<Widget>,
+    pan: std::collections::HashMap<usize, Vec2>,
+    panning: bool,
+}
+
+type Snapshot = (VirtualConsole, Vec<Function>);
+
+const CLIP_TAG: &str = "NMDX-WIDGETS:";
+
+fn snapshot(app: &App) -> Snapshot {
+    (app.project.console.clone(), app.project.functions.clone())
+}
+
+fn restore(app: &mut App, s: Snapshot) {
+    app.project.console = s.0.clone();
+    app.project.functions = s.1.clone();
+    app.vc.base = Some(s);
+    if app.project.console.pages.is_empty() {
+        app.project.console.pages.push(ConsolePage { name: "Page 1".into(), widgets: Vec::new() });
+    }
+    app.vc.page = app.vc.page.min(app.project.console.pages.len() - 1);
+    if let Some(id) = app.vc.selected {
+        if find(app, id).is_none() {
+            app.vc.selected = None;
+        }
+    }
+    app.vc.drag_start = None;
+    app.touch();
+}
+
+fn undo(app: &mut App) {
+    if let Some(prev) = app.vc.undo.pop() {
+        let cur = snapshot(app);
+        app.vc.redo.push(cur);
+        restore(app, prev);
+    }
+}
+
+fn redo(app: &mut App) {
+    if let Some(next) = app.vc.redo.pop() {
+        let cur = snapshot(app);
+        app.vc.undo.push(cur);
+        restore(app, next);
+    }
+}
+
+fn track_history(app: &mut App, ctx: &egui::Context) {
+    if !app.vc.edit {
+        app.vc.was_edit = false;
+        return;
+    }
+    if !app.vc.was_edit {
+        app.vc.was_edit = true;
+        let cur = snapshot(app);
+        if app.vc.base.as_ref().map(|b| b.1 != cur.1).unwrap_or(false) {
+            app.vc.undo.clear();
+            app.vc.redo.clear();
+        }
+        app.vc.base = Some(cur);
+        return;
+    }
+    let busy = app.vc.drag_start.is_some() || ctx.wants_keyboard_input() || ctx.input(|i| i.pointer.any_down());
+    if busy {
+        return;
+    }
+    let cur = snapshot(app);
+    match &app.vc.base {
+        Some(b) if *b != cur => {
+            let prev = app.vc.base.replace(cur).unwrap_or_default();
+            app.vc.undo.push(prev);
+            if app.vc.undo.len() > 100 {
+                app.vc.undo.remove(0);
+            }
+            app.vc.redo.clear();
+        }
+        None => app.vc.base = Some(cur),
+        _ => {}
+    }
+}
+
+fn copy_selected(app: &mut App, ctx: &egui::Context) -> bool {
+    let Some(w) = app.vc.selected.and_then(|id| find(app, id)) else { return false };
+    app.vc.clip = vec![w.clone()];
+    if let Ok(json) = serde_json::to_string(&app.vc.clip) {
+        ctx.copy_text(format!("{CLIP_TAG}{json}"));
+    }
+    true
+}
+
+fn delete_selected(app: &mut App) {
+    if let Some(id) = app.vc.selected.take() {
+        for p in app.project.console.pages.iter_mut() {
+            p.widgets.retain(|x| x.id != id);
+        }
+        app.touch();
+    }
+}
+
+fn paste(app: &mut App, text: Option<&str>) {
+    let list: Vec<Widget> = text
+        .and_then(|t| t.trim().strip_prefix(CLIP_TAG))
+        .and_then(|j| serde_json::from_str(j).ok())
+        .unwrap_or_else(|| app.vc.clip.clone());
+    if list.is_empty() {
+        return;
+    }
+    let page = app.vc.page.min(app.project.console.pages.len() - 1);
+    let g = app.project.console.grid.max(10.0);
+    let mut last = None;
+    for mut w in list {
+        w.id = app.project.alloc_id();
+        w.hotkey = None;
+        w.input = None;
+        let mut x = w.x + g * 2.0;
+        let mut y = w.y + g * 2.0;
+        while app.project.console.pages[page].widgets.iter().any(|o| (o.x - x).abs() < 1.0 && (o.y - y).abs() < 1.0) {
+            x += g * 2.0;
+            y += g * 2.0;
+        }
+        w.x = x;
+        w.y = y;
+        last = Some(w.id);
+        app.project.console.pages[page].widgets.push(w);
+    }
+    app.vc.selected = last;
+    app.vc.clip = app.vc.clip.iter().map(|w| Widget { x: w.x + g * 2.0, y: w.y + g * 2.0, ..w.clone() }).collect();
+    app.touch();
+}
+
+fn nudge(app: &mut App, dx: f32, dy: f32) {
+    let Some(id) = app.vc.selected else { return };
+    if let Some(w) = find_mut(app, id) {
+        w.x = (w.x + dx).max(0.0);
+        w.y = (w.y + dy).max(0.0);
+    }
+    app.touch();
+}
+
+fn edit_keys(app: &mut App, ctx: &egui::Context) {
+    if !app.vc.edit || ctx.wants_keyboard_input() || app.overlay.is_some() || app.capture_hotkey.is_some() || app.vc.preset_help {
+        return;
+    }
+    let events = ctx.input(|i| i.events.clone());
+    let clip_event = events.iter().any(|e| matches!(e, egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_)));
+    let g = app.project.console.grid.max(1.0);
+    for e in events {
+        match e {
+            egui::Event::Copy => {
+                copy_selected(app, ctx);
+            }
+            egui::Event::Cut => {
+                if copy_selected(app, ctx) {
+                    delete_selected(app);
+                }
+            }
+            egui::Event::Paste(text) => paste(app, Some(&text)),
+            egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                let ctrl = modifiers.ctrl || modifiers.command;
+                match key {
+                    egui::Key::C if ctrl && !clip_event => {
+                        copy_selected(app, ctx);
+                    }
+                    egui::Key::X if ctrl && !clip_event => {
+                        if copy_selected(app, ctx) {
+                            delete_selected(app);
+                        }
+                    }
+                    egui::Key::V if ctrl && !clip_event => paste(app, None),
+                    egui::Key::D if ctrl => {
+                        if copy_selected(app, ctx) {
+                            paste(app, None);
+                        }
+                    }
+                    egui::Key::Z if ctrl && modifiers.shift => redo(app),
+                    egui::Key::Z if ctrl => undo(app),
+                    egui::Key::Y if ctrl => redo(app),
+                    egui::Key::Delete | egui::Key::Backspace if !ctrl && !modifiers.alt => delete_selected(app),
+                    egui::Key::Escape if !modifiers.any() => app.vc.selected = None,
+                    egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown if !ctrl && !modifiers.alt => {
+                        let step = if modifiers.shift { g * 5.0 } else { g };
+                        let (dx, dy) = match key {
+                            egui::Key::ArrowLeft => (-step, 0.0),
+                            egui::Key::ArrowRight => (step, 0.0),
+                            egui::Key::ArrowUp => (0.0, -step),
+                            _ => (0.0, step),
+                        };
+                        nudge(app, dx, dy);
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 const PALETTE: [[u8; 3]; 12] = [
@@ -547,20 +745,15 @@ fn new_widget(app: &mut App, kind: WidgetKind) {
         WidgetKind::Preset { .. } => (100.0, 56.0),
     };
     let caption = t(kind.key());
-    let y = app.project.console.pages[page].widgets.iter().map(|w| w.y + w.h).fold(0.0f32, f32::max) + 10.0;
+    let pan = app.vc.pan.get(&page).copied().unwrap_or(Vec2::ZERO);
+    let mut x = snap(pan.x.max(0.0) + 20.0, 10.0);
+    let mut y = snap(pan.y.max(0.0) + 20.0, 10.0);
+    while app.project.console.pages[page].widgets.iter().any(|o| (o.x - x).abs() < 1.0 && (o.y - y).abs() < 1.0) {
+        x += 20.0;
+        y += 20.0;
+    }
     let id = app.project.alloc_id();
-    app.project.console.pages[page].widgets.push(Widget {
-        id,
-        caption,
-        x: 10.0,
-        y: snap(y, 10.0),
-        w,
-        h,
-        color: None,
-        hotkey: None,
-        input: None,
-        kind,
-    });
+    app.project.console.pages[page].widgets.push(Widget { id, caption, x, y, w, h, color: None, hotkey: None, input: None, kind });
     app.vc.selected = Some(id);
     app.touch();
 }
@@ -627,6 +820,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     canvas(app, ui);
     preset_help(app, ui.ctx());
+    edit_keys(app, ui.ctx());
+    track_history(app, ui.ctx());
 }
 
 fn toolbar(app: &mut App, ui: &mut egui::Ui) {
@@ -696,6 +891,16 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
             }
             preset_menu(app, ui);
             ui.separator();
+            if theme::tip(ui.add_enabled(!app.vc.undo.is_empty(), egui::Button::new(t("vc.undo"))), &t("vc.undo"), "Ctrl+Z").clicked() {
+                undo(app);
+            }
+            if theme::tip(ui.add_enabled(!app.vc.redo.is_empty(), egui::Button::new(t("vc.redo"))), &t("vc.redo"), "Ctrl+Y / Ctrl+Shift+Z")
+                .clicked()
+            {
+                redo(app);
+            }
+            theme::hint(ui, &t("vc.edit_keys"));
+            ui.separator();
             ui.label(RichText::new(t("vc.grid")).color(theme::DIM()));
             let mut g = app.project.console.grid;
             if ui.add(egui::DragValue::new(&mut g).range(1.0..=50.0).speed(1.0)).changed() {
@@ -730,18 +935,18 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
     let running: HashSet<u32> = app.engine.with(|s| s.running().into_iter().filter(|r| !r.releasing).map(|r| r.fid).collect());
     let blackout = app.engine.with(|s| s.blackout);
     let widgets = app.project.console.pages[page].widgets.clone();
-    let extent = widgets.iter().fold(Vec2::new(0.0, 0.0), |a, w| Vec2::new(a.x.max(w.x + w.w), a.y.max(w.y + w.h)));
+    let pan = app.vc.pan.get(&page).copied().unwrap_or(Vec2::ZERO);
     egui::Frame::new().fill(theme::BG()).stroke(Stroke::new(1.0_f32, theme::LINE())).show(ui, |ui| {
-        egui::ScrollArea::both().id_salt(("vc", page)).auto_shrink([false; 2]).show(ui, |ui| {
-            let avail = ui.available_size();
-            let size = Vec2::new((extent.x + 300.0).max(avail.x), (extent.y + 300.0).max(avail.y));
-            let (rect, bg) = ui.allocate_exact_size(size, Sense::click());
-            let painter = ui.painter_at(rect);
+        let (rect, bg) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+        let origin = rect.min - pan;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+            let painter = ui.painter().clone();
             if app.vc.edit {
                 let g = app.project.console.grid.max(5.0) * 2.0;
-                let mut y = rect.top();
+                let mut y = rect.top() + (g - pan.y.rem_euclid(g)) % g;
                 while y < rect.bottom() {
-                    let mut x = rect.left();
+                    let mut x = rect.left() + (g - pan.x.rem_euclid(g)) % g;
                     while x < rect.right() {
                         painter.rect_filled(Rect::from_center_size(Pos2::new(x, y), Vec2::splat(1.0)), CornerRadius::ZERO, theme::LINE());
                         x += g;
@@ -753,10 +958,13 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
             if widgets.is_empty() {
-                painter.text(rect.min + Vec2::new(24.0, 24.0), Align2::LEFT_TOP, t("vc.empty"), FontId::proportional(15.0), theme::DIM());
+                painter.text(origin + Vec2::new(24.0, 24.0), Align2::LEFT_TOP, t("vc.empty"), FontId::proportional(15.0), theme::DIM());
             }
             for w in &widgets {
-                let wr = Rect::from_min_size(rect.min + Vec2::new(w.x, w.y), Vec2::new(w.w, w.h));
+                let wr = Rect::from_min_size(origin + Vec2::new(w.x, w.y), Vec2::new(w.w, w.h));
+                if !wr.intersects(rect.expand(4.0)) {
+                    continue;
+                }
                 if app.vc.edit {
                     edit_widget(app, ui, w, wr);
                 } else {
@@ -764,6 +972,49 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
         });
+        let hovered = ui.rect_contains_pointer(rect);
+        let (pressed, down, delta, scroll, shift) = ui.input(|i| {
+            (
+                i.pointer.button_pressed(egui::PointerButton::Secondary),
+                i.pointer.secondary_down(),
+                i.pointer.delta(),
+                i.smooth_scroll_delta,
+                i.modifiers.shift,
+            )
+        });
+        let was_panning = app.vc.panning;
+        if pressed && hovered {
+            app.vc.panning = true;
+        }
+        if !down {
+            app.vc.panning = false;
+        }
+        let mut np = pan;
+        if app.vc.panning && was_panning {
+            np -= delta;
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if hovered && scroll != Vec2::ZERO && !ui.input(|i| i.modifiers.ctrl) {
+            if shift && scroll.x == 0.0 {
+                np.x -= scroll.y;
+            } else {
+                np -= scroll;
+            }
+        }
+        np.x = np.x.max(-200.0);
+        np.y = np.y.max(-200.0);
+        if np != pan {
+            app.vc.pan.insert(page, np);
+        }
+        if pan != Vec2::ZERO {
+            let br = Rect::from_min_size(rect.right_bottom() - Vec2::new(118.0, 30.0), Vec2::new(110.0, 22.0));
+            let r = ui.interact(br, egui::Id::new(("vc_home", page)), Sense::click());
+            ui.painter().rect_filled(br, theme::R, if r.hovered() { theme::CARD_HI() } else { theme::CARD() });
+            ui.painter().rect_stroke(br, theme::R, Stroke::new(1.0_f32, theme::LINE()), StrokeKind::Inside);
+            ui.painter().text(br.center(), Align2::CENTER_CENTER, t("vc.back_to_start"), FontId::proportional(12.0), theme::TEXT());
+            if r.on_hover_text(t("vc.pan_hint")).clicked() {
+                app.vc.pan.remove(&page);
+            }
+        }
     });
 }
 
@@ -786,10 +1037,10 @@ fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
     p.galley(wr.center() - galley.size() / 2.0, galley, theme::TEXT());
     p.text(wr.left_top() + Vec2::new(5.0, 6.0), Align2::LEFT_TOP, t(w.kind.key()).to_uppercase(), FontId::proportional(9.5), theme::DIM());
     let body = ui.interact(wr, egui::Id::new(("vcw", w.id)), Sense::click_and_drag());
-    if body.drag_started() || body.clicked() {
+    if body.drag_started_by(egui::PointerButton::Primary) || body.clicked() {
         app.vc.selected = Some(w.id);
     }
-    if body.drag_started() {
+    if body.drag_started_by(egui::PointerButton::Primary) {
         app.vc.drag_start = Some((w.id, Vec2::new(w.x, w.y), Vec2::new(w.w, w.h)));
         app.vc.drag_accum = Vec2::ZERO;
     }
@@ -801,7 +1052,7 @@ fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
         );
     }
     let hr = ui.interact(handle, egui::Id::new(("vch", w.id)), Sense::drag());
-    if hr.drag_started() {
+    if hr.drag_started_by(egui::PointerButton::Primary) {
         app.vc.selected = Some(w.id);
         app.vc.drag_start = Some((w.id, Vec2::new(w.x, w.y), Vec2::new(w.w, w.h)));
         app.vc.drag_accum = Vec2::ZERO;
@@ -809,7 +1060,7 @@ fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
     let g = app.project.console.grid;
     if let Some((id, pos, size)) = app.vc.drag_start {
         if id == w.id {
-            if hr.dragged() {
+            if hr.dragged_by(egui::PointerButton::Primary) {
                 app.vc.drag_accum += hr.drag_delta();
                 let ns = Vec2::new(snap((size.x + app.vc.drag_accum.x).max(30.0), g), snap((size.y + app.vc.drag_accum.y).max(20.0), g));
                 if let Some(m) = find_mut(app, w.id) {
@@ -817,7 +1068,7 @@ fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
                     m.h = ns.y;
                 }
                 app.touch();
-            } else if body.dragged() {
+            } else if body.dragged_by(egui::PointerButton::Primary) {
                 app.vc.drag_accum += body.drag_delta();
                 let np = Vec2::new(snap((pos.x + app.vc.drag_accum.x).max(0.0), g), snap((pos.y + app.vc.drag_accum.y).max(0.0), g));
                 if let Some(m) = find_mut(app, w.id) {
@@ -859,7 +1110,7 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                 _ => false,
             };
             let r = ui.interact(wr, egui::Id::new(("vcp", w.id)), Sense::click_and_drag());
-            let down = r.is_pointer_button_down_on();
+            let down = r.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_down());
             let was = app.held.contains(&w.id);
             if down && !was {
                 app.held.insert(w.id);
@@ -899,7 +1150,7 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
             let track =
                 Rect::from_min_max(Pos2::new(wr.center().x - 4.0, wr.top() + 26.0), Pos2::new(wr.center().x + 4.0, wr.bottom() - 30.0));
             let r = ui.interact(wr, egui::Id::new(("vcs", w.id)), Sense::click_and_drag());
-            if (r.dragged() || r.clicked()) && track.height() > 4.0 {
+            if (r.dragged_by(egui::PointerButton::Primary) || r.clicked()) && track.height() > 4.0 {
                 if let Some(pos) = r.interact_pointer_pos() {
                     let f = 1.0 - ((pos.y - track.top()) / track.height()).clamp(0.0, 1.0);
                     let nv = (f * 255.0).round() as u8;
@@ -946,7 +1197,7 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
             );
             let r = ui.interact(area, egui::Id::new(("vcxy", w.id)), Sense::click_and_drag());
             let (mut nx, mut ny) = (*x, *y);
-            if r.dragged() || r.clicked() {
+            if r.dragged_by(egui::PointerButton::Primary) || r.clicked() {
                 if let Some(pos) = r.interact_pointer_pos() {
                     nx = ((pos.x - area.left()) / area.width()).clamp(0.0, 1.0);
                     ny = ((pos.y - area.top()) / area.height()).clamp(0.0, 1.0);
@@ -1169,6 +1420,68 @@ fn fixture_checklist(ui: &mut egui::Ui, app: &App, list: &mut Vec<u32>, need: &[
     changed
 }
 
+fn effect_need(g: EffectGroup) -> &'static [ChannelKind] {
+    match g {
+        EffectGroup::Movement => &[ChannelKind::Pan, ChannelKind::Tilt],
+        EffectGroup::Color => &[ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue],
+        EffectGroup::Intensity => &[],
+    }
+}
+
+fn effect_fixtures(app: &mut App, ui: &mut egui::Ui, fid: u32) {
+    let Some(FunctionBody::Effect(e)) = app.project.function(fid).map(|f| f.body.clone()) else { return };
+    let group = e.kind.group();
+    let need = effect_need(group);
+    let mut list = e.fixtures.clone();
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.label(t(if group == EffectGroup::Movement { "vc.effect_movers" } else { "vc.effect_fixtures" }));
+        theme::hint(ui, &t("vc.effect_fixtures_hint"));
+    });
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        if ui.small_button(t("fx.all")).clicked() {
+            list = crate::templates::fitting(&app.project, group);
+            changed = true;
+        }
+        if ui.small_button(t("fx.none")).clicked() {
+            list.clear();
+            changed = true;
+        }
+    });
+    changed |= fixture_checklist(ui, app, &mut list, need);
+    if app.project.fixtures.iter().all(|f| !need.is_empty() && !need.iter().any(|k| f.has(*k))) {
+        theme::note(ui, &t("preset.none_fitting"));
+    }
+    let all_key = match group {
+        EffectGroup::Movement => "vc.effect_all_movement",
+        EffectGroup::Color => "vc.effect_all_color",
+        EffectGroup::Intensity => "vc.effect_all_intensity",
+    };
+    let mut targets = vec![fid];
+    if theme::tip(ui.button(t(all_key)), &t(all_key), &t("vc.effect_all_tip")).clicked() {
+        let page = app.vc.page.min(app.project.console.pages.len() - 1);
+        for w in &app.project.console.pages[page].widgets {
+            if let WidgetKind::Button { function: Some(f), .. } = w.kind {
+                if let Some(FunctionBody::Effect(o)) = app.project.function(f).map(|x| &x.body) {
+                    if o.kind.group() == group {
+                        targets.push(f);
+                    }
+                }
+            }
+        }
+        changed = true;
+    }
+    if changed {
+        for f in app.project.functions.iter_mut().filter(|f| targets.contains(&f.id)) {
+            if let FunctionBody::Effect(o) = &mut f.body {
+                o.fixtures = list.clone();
+            }
+        }
+        app.touch();
+    }
+}
+
 fn properties(app: &mut App, ui: &mut egui::Ui) {
     let Some(id) = app.vc.selected else {
         theme::note(ui, &t("vc.select_hint"));
@@ -1223,6 +1536,9 @@ fn properties(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(t("vc.function"));
                 let filter = matches!(action, ButtonAction::NextStep | ButtonAction::PrevStep).then_some(FunctionType::Chaser);
                 function_combo(ui, app, "btn_fn", function, filter);
+                if let Some(fid) = *function {
+                    effect_fixtures(app, ui, fid);
+                }
             }
         }
         WidgetKind::Slider { mode, .. } => {
@@ -1374,10 +1690,10 @@ fn properties(app: &mut App, ui: &mut egui::Ui) {
     let mut delete = false;
     let mut dup = false;
     ui.horizontal(|ui| {
-        if ui.button(t("vc.duplicate")).clicked() {
+        if ui.button(t("vc.duplicate")).on_hover_text("Ctrl+D").clicked() {
             dup = true;
         }
-        if ui.add(egui::Button::new(RichText::new(t("common.delete")).color(theme::RED))).clicked() {
+        if ui.add(egui::Button::new(RichText::new(t("common.delete")).color(theme::RED))).on_hover_text(t("vc.delete_key")).clicked() {
             delete = true;
         }
     });

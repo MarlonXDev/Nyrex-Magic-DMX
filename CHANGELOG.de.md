@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.1] - 2026-12-15
+- Neu: Kürzel im Bearbeiten-Modus der Konsole: Strg+C, Strg+X, Strg+V, Strg+D, Entf, Pfeiltasten und Esc
+- Neu: Rückgängig und Wiederholen im Bearbeiten-Modus der Konsole mit Strg+Z und Strg+Y, auch als Knöpfe
+- Neu: Kopierte Widgets lassen sich in eine andere Show einfügen
+- Neu: Die Konsolen-Seite lässt sich mit der rechten Maustaste oder dem Mausrad verschieben und geht so weit weiter wie nötig, mit Knopf zurück zum Anfang
+- Neu: Moving Heads und Lampen eines Effekts lassen sich direkt an seinem Konsolen-Button anhaken, auch für alle Movement-Buttons einer Seite auf einmal
+- Neu: Simple-Desk-Werte lassen sich nach Doppelklick auf die Zahl eintippen
+- Neu: Simple-Desk-Werte wahlweise in Prozent oder als 0–255
+- Fix: Die rechte Maustaste drückt keine Konsolen-Buttons mehr und bewegt keine Fader
+
 ## [0.3.0] - 2026-12-15
 - Neu: MIDI-Controller: Geräte unter Einstellungen > Controller einschalten, Pads und Fader an Konsolen-Widgets anlernen, Pads leuchten, solange ihre Funktion läuft
 - Neu: Presets für die Virtual Console: fertige Reihen für Helligkeit, Farben, Positionen, Movements und Effekte oder eine ganze Preset-Seite, mit kurzer Erklärung beim ersten Mal

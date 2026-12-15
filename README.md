@@ -79,6 +79,7 @@ HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.
 | `Ctrl+1` … `Ctrl+5` | Console page 1 to 5 |
 | `F2` … `F7` | Switch between the tabs |
 | `F11` | Full screen |
+| `Ctrl+C` / `Ctrl+V` / `Ctrl+D` / `Ctrl+Z` | Copy, paste, duplicate, undo in the console edit mode |
 | Mouse wheel on a desk fader | Change the value (`Shift` for steps of 10) |
 | Double-click a desk fader | Release the channel |
 | Right-click a desk fader | Full, half, zero or release |

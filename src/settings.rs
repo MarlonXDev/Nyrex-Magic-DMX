@@ -151,6 +151,7 @@ pub struct Settings {
     pub midi_feedback: bool,
     pub seen_preset_help: bool,
     pub theme: ThemeMode,
+    pub desk_percent: bool,
 }
 
 impl Default for Settings {
@@ -179,6 +180,7 @@ impl Default for Settings {
             midi_feedback: true,
             seen_preset_help: false,
             theme: ThemeMode::Dark,
+            desk_percent: false,
         }
     }
 }

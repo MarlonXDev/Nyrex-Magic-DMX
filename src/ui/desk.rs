@@ -7,6 +7,22 @@ pub struct State {
     universe: usize,
     goto: u16,
     jump: Option<f32>,
+    editing: Option<(usize, usize, String, bool)>,
+}
+
+pub fn fmt_value(v: u8, percent: bool) -> String {
+    if percent {
+        format!("{:.0}%", v as f32 / 2.55)
+    } else {
+        format!("{v:>3}")
+    }
+}
+
+fn parse_value(text: &str, percent: bool) -> Option<u8> {
+    let t = text.trim().trim_end_matches('%').replace(',', ".");
+    let v: f32 = t.parse().ok()?;
+    let raw = if percent { v * 2.55 } else { v };
+    Some(raw.round().clamp(0.0, 255.0) as u8)
 }
 
 const STEP: f32 = 52.0;
@@ -75,6 +91,22 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         if used > 0 {
             ui.label(RichText::new(tf("desk.active", &[("n", used.to_string())])).color(theme::ACCENT()));
         }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut pct = app.settings.desk_percent;
+            let r1 = ui.selectable_label(pct, "%");
+            let r2 = ui.selectable_label(!pct, "0–255");
+            if r1.on_hover_text(t("desk.show_percent")).clicked() {
+                pct = true;
+            }
+            if r2.on_hover_text(t("desk.show_raw")).clicked() {
+                pct = false;
+            }
+            ui.label(RichText::new(t("desk.show_as")).color(theme::DIM()));
+            if pct != app.settings.desk_percent {
+                app.settings.desk_percent = pct;
+                app.settings.save();
+            }
+        });
     });
     ui.add_space(6.0);
     let (out, prog): (Vec<u8>, Vec<Option<u8>>) = app.engine.with(|e| {
@@ -156,7 +188,45 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         for c in first..last {
             let strip = Rect::from_min_size(Pos2::new(origin.x + c as f32 * STEP, band_bottom), Vec2::new(STRIP, full.height() - BAND));
-            strip_ui(app, ui, &p, u, c, strip, out[c], prog[c], info[c].as_ref());
+            if strip_ui(app, ui, &p, u, c, strip, out[c], prog[c], info[c].as_ref()) {
+                let v = prog[c].unwrap_or(out[c]);
+                app.desk.editing = Some((u, c, fmt_value(v, app.settings.desk_percent).trim().to_string(), true));
+            }
+            if let Some((eu, ec, text, focus)) = app.desk.editing.as_mut() {
+                if *eu == u && *ec == c {
+                    let vbox = Rect::from_center_size(Pos2::new(strip.center().x, strip.bottom() - 18.0), Vec2::new(46.0, 22.0));
+                    let r = ui.put(
+                        vbox,
+                        egui::TextEdit::singleline(text)
+                            .horizontal_align(egui::Align::Center)
+                            .font(egui::TextStyle::Monospace)
+                            .margin(Vec2::new(2.0, 2.0)),
+                    );
+                    if *focus {
+                        r.request_focus();
+                        if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), r.id) {
+                            let n = text.chars().count();
+                            st.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                                egui::text::CCursor::new(0),
+                                egui::text::CCursor::new(n),
+                            )));
+                            st.store(ui.ctx(), r.id);
+                        }
+                        *focus = false;
+                    }
+                    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                    if esc {
+                        app.desk.editing = None;
+                    } else if r.lost_focus() {
+                        let pct = app.settings.desk_percent;
+                        if let Some((_, _, text, _)) = app.desk.editing.take() {
+                            if let Some(v) = parse_value(&text, pct) {
+                                app.engine.with(|e| e.set_programmer(u, c, Some(v)));
+                            }
+                        }
+                    }
+                }
+            }
         }
         for (body, col, active) in frames {
             p.rect_stroke(
@@ -184,7 +254,9 @@ fn strip_ui(
     out: u8,
     prog: Option<u8>,
     info: Option<&ChannelInfo>,
-) {
+) -> bool {
+    let pct = app.settings.desk_percent;
+    let mut edit = false;
     let over = prog.is_some();
     p.rect_filled(strip, theme::R, if over { theme::CARD_HI() } else { theme::CARD() });
     p.rect_stroke(strip, theme::R, Stroke::new(1.0_f32, if over { theme::ACCENT() } else { theme::LINE() }), StrokeKind::Inside);
@@ -251,13 +323,17 @@ fn strip_ui(
     p.text(
         vbox.center(),
         Align2::CENTER_CENTER,
-        format!("{val:>3}"),
+        fmt_value(val, pct),
         FontId::monospace(12.0),
         if over { theme::ACCENT() } else { theme::TEXT() },
     );
     let resp = ui.interact(strip, egui::Id::new(("desk", u, c)), Sense::click_and_drag());
-    if resp.double_clicked() {
+    let on_box = resp.interact_pointer_pos().map(|p| vbox.expand(3.0).contains(p)).unwrap_or(false);
+    if resp.double_clicked() && on_box {
+        edit = true;
+    } else if resp.double_clicked() {
         app.engine.with(|e| e.set_programmer(u, c, None));
+    } else if on_box && resp.clicked() {
     } else if resp.dragged() || resp.clicked() {
         if let Some(pos) = resp.interact_pointer_pos() {
             let nf = 1.0 - ((pos.y - track.top()) / track.height()).clamp(0.0, 1.0);
@@ -296,10 +372,17 @@ fn strip_ui(
             }
         }
         ui.label(
-            RichText::new(tf("desk.values", &[("o", out.to_string()), ("p", prog.map(|v| v.to_string()).unwrap_or_else(|| "–".into()))]))
-                .monospace()
-                .color(theme::TEXT()),
+            RichText::new(tf(
+                "desk.values",
+                &[
+                    ("o", fmt_value(out, pct).trim().to_string()),
+                    ("p", prog.map(|v| fmt_value(v, pct).trim().to_string()).unwrap_or_else(|| "–".into())),
+                ],
+            ))
+            .monospace()
+            .color(theme::TEXT()),
         );
         ui.label(RichText::new(t("desk.tip")).color(theme::DIM()));
     });
+    edit
 }
