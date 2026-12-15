@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.1] - 2026-12-15
+- Changed: A new MIDI output takes the first MIDI device it finds
+- Fix: A MIDI output without a device showed up as an error and filled the log with warnings; it now shows a hint on its card instead
+
 ## [0.4.0] - 2026-12-15
 - New: Show tab with a timeline like a video editor: tracks, clips for scenes, chasers, effects and colors, fades, snapping, zoom, and shows of one to three hours and longer
 - New: Effect gallery with a moving preview of every effect, filtered by movement, color and light

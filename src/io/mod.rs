@@ -218,7 +218,6 @@ fn open_sink(universe: usize, cfg: OutputCfg) -> Sink {
     }
     if cfg.protocol == Protocol::Midi {
         if cfg.midi_device.trim().is_empty() {
-            diag::warn(Category::Output, format!("Universe {}: MIDI output has no device chosen", universe + 1));
             return sink;
         }
         match crate::midi::open_output(&cfg.midi_device) {

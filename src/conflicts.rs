@@ -41,9 +41,6 @@ pub fn check(p: &Project) -> Vec<Conflict> {
             push(&mut v, Level::Warning, "conflict.no_output", &[("u", u.name.clone())]);
         }
         for o in u.outputs.iter().filter(|o| o.enabled) {
-            if o.protocol == Protocol::Midi && o.midi_device.trim().is_empty() {
-                push(&mut v, Level::Error, "conflict.no_midi_device", &[("u", u.name.clone())]);
-            }
             if !matches!(o.protocol, Protocol::Loopback | Protocol::Osc | Protocol::Midi) && o.target.trim().is_empty() && !o.multicast {
                 push(&mut v, Level::Error, "conflict.no_target", &[("u", u.name.clone())]);
             }

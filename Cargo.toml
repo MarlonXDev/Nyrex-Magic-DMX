@@ -1,6 +1,6 @@
 [package]
 name = "nyrex-magic-dmx"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 authors = ["NyrexFur (MarlonXDev)"]
 description = "Desktop DMX lighting control with Art-Net, sACN, OSC, virtual console and QLC+ import"

@@ -514,6 +514,9 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
                         row(ui, &t("io.midi_device"), |ui| {
                             midi_combo(ui, ("omidi", i, k), &midi_out, &mut o.midi_device);
                         });
+                        if o.midi_device.is_empty() {
+                            ui.label(RichText::new(t("io.midi_not_set")).size(12.0).color(theme::YELLOW));
+                        }
                         row(ui, &t("io.midi_channel"), |ui| {
                             midi_channel(ui, &mut o.universe);
                             theme::hint(ui, &t("io.midi_map_hint"));
@@ -538,7 +541,11 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
                 Protocol::Midi => "io.midi_tip",
             };
             if theme::tip(ui.button(format!("+ {}", p.label())), p.label(), &t(key)).clicked() {
-                u.outputs.push(OutputCfg::default_for(p, i as u16));
+                let mut o = OutputCfg::default_for(p, i as u16);
+                if p == Protocol::Midi {
+                    o.midi_device = midi_out.first().cloned().unwrap_or_default();
+                }
+                u.outputs.push(o);
             }
         }
     });

@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.4.1] - 2026-12-15
+- Änderung: Ein neuer MIDI-Ausgang nimmt das erste gefundene MIDI-Gerät
+- Fix: Ein MIDI-Ausgang ohne Gerät erschien als Fehler und füllte das Protokoll mit Warnungen; jetzt steht stattdessen ein Hinweis an seinem Kasten
+
 ## [0.4.0] - 2026-12-15
 - Neu: Tab Show mit einer Zeitleiste wie in einem Videoschnittprogramm: Spuren, Clips für Szenen, Chaser, Effekte und Farben, Blenden, Einrasten, Zoom und Shows von einer bis drei Stunden und länger
 - Neu: Effekt-Galerie mit bewegter Vorschau jedes Effekts, gefiltert nach Bewegung, Farbe und Licht
