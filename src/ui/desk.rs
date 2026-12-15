@@ -33,6 +33,7 @@ struct ChannelInfo {
     fixture: String,
     channel: String,
     color: [u8; 3],
+    kind: crate::fixtures::ChannelKind,
     caps: Vec<(u8, u8, String)>,
 }
 
@@ -125,6 +126,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     fixture: f.name.clone(),
                     channel: c.name.clone(),
                     color: c.kind.color(),
+                    kind: c.kind,
                     caps: c.capabilities.iter().map(|k| (k.min, k.max, k.name.clone())).collect(),
                 });
             }
@@ -264,16 +266,20 @@ fn strip_ui(
     let kind = info.map(|i| theme::rgb(i.color)).unwrap_or(theme::LINE());
     p.rect_filled(Rect::from_min_size(strip.min + Vec2::new(1.0, 1.0), Vec2::new(strip.width() - 2.0, 3.0)), CornerRadius::ZERO, kind);
     p.text(
-        Pos2::new(strip.center().x, strip.top() + 8.0),
+        Pos2::new(strip.center().x, strip.top() + 7.0),
         Align2::CENTER_TOP,
         (c + 1).to_string(),
         FontId::monospace(12.0),
         if over { theme::STRONG() } else { theme::TEXT() },
     );
+    if let Some(i) = info {
+        let ir = Rect::from_center_size(Pos2::new(strip.center().x, strip.top() + 30.0), Vec2::splat(14.0));
+        super::icons::paint(p, ir, i.kind, if over { theme::STRONG() } else { theme::n(175, 175, 185) });
+    }
     let short = info.map(|i| truncate(p, &i.channel, FontId::proportional(10.0), strip.width() - 6.0)).unwrap_or_default();
-    p.text(Pos2::new(strip.center().x, strip.top() + 24.0), Align2::CENTER_TOP, short, FontId::proportional(10.0), theme::DIM());
+    p.text(Pos2::new(strip.center().x, strip.top() + 40.0), Align2::CENTER_TOP, short, FontId::proportional(10.0), theme::DIM());
     let track =
-        Rect::from_min_max(Pos2::new(strip.center().x - 3.0, strip.top() + 50.0), Pos2::new(strip.center().x + 9.0, strip.bottom() - 40.0));
+        Rect::from_min_max(Pos2::new(strip.center().x - 3.0, strip.top() + 60.0), Pos2::new(strip.center().x + 9.0, strip.bottom() - 40.0));
     for k in 0..=10 {
         let y = track.bottom() - track.height() * k as f32 / 10.0;
         let len = if k % 5 == 0 { 8.0 } else { 4.0 };

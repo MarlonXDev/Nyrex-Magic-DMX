@@ -189,6 +189,55 @@ pub struct FixtureDef {
     pub source: String,
 }
 
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+
+    #[test]
+    fn fixture_file_round_trip() {
+        let lib = builtin_library();
+        let def = lib.iter().find(|d| d.model == "RGB").unwrap();
+        let text = fixture_to_text(def).unwrap();
+        assert!(text.contains(FIXTURE_FORMAT));
+        let back = fixture_from_text(&text).unwrap();
+        assert_eq!(back.model, def.model);
+        assert_eq!(back.modes.len(), def.modes.len());
+        let old = serde_json::to_string(def).unwrap();
+        assert!(fixture_from_text(&old).is_ok());
+        assert!(fixture_from_text("{\"format\":\"nyrex-magic-dmx\",\"manufacturer\":\"a\",\"model\":\"b\",\"modes\":[]}").is_err());
+    }
+}
+
+pub const FIXTURE_EXT: &str = "nmdxf";
+pub const FIXTURE_FORMAT: &str = "nyrex-magic-dmx-fixture";
+
+#[derive(Serialize, Deserialize)]
+struct FixtureFile {
+    format: String,
+    format_version: u32,
+    #[serde(flatten)]
+    def: FixtureDef,
+}
+
+pub fn fixture_to_text(def: &FixtureDef) -> Result<String, String> {
+    let f = FixtureFile { format: FIXTURE_FORMAT.into(), format_version: 1, def: def.clone() };
+    serde_json::to_string_pretty(&f).map_err(|e| e.to_string())
+}
+
+pub fn fixture_from_text(text: &str) -> Result<FixtureDef, String> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if let Some(f) = v.get("format").and_then(|f| f.as_str()) {
+        if f != FIXTURE_FORMAT {
+            return Err(format!("not a fixture file ({f})"));
+        }
+    }
+    let def: FixtureDef = serde_json::from_value(v).map_err(|e| e.to_string())?;
+    if def.modes.is_empty() {
+        return Err("the fixture has no mode".into());
+    }
+    Ok(def)
+}
+
 impl FixtureDef {
     pub fn key(&self) -> String {
         format!("{} / {}", self.manufacturer, self.model)

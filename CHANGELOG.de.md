@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0] - 2026-12-15
+- Neu: Tab Show mit einer Zeitleiste wie in einem Videoschnittprogramm: Spuren, Clips für Szenen, Chaser, Effekte und Farben, Blenden, Einrasten, Zoom und Shows von einer bis drei Stunden und länger
+- Neu: Effekt-Galerie mit bewegter Vorschau jedes Effekts, gefiltert nach Bewegung, Farbe und Licht
+- Neu: 11 neue Effekte: Scanner, Strobo-Salve, Build-up, von der Mitte, gerade / ungerade, Verlaufs-Welle, Regenbogen-Strobo, Farbe von der Mitte, Chaos, Kreis-Fächer und Schaukel
+- Neu: 13 neue fertige Effekte in der Galerie, darunter Chaos, Schaukel, Ballyhoo und Publikums-Welle im Takt, Build-up über 16 Beats und eine Pink / Blau-Welle
+- Neu: Eigenes Fixture-Dateiformat .nmdxf (JSON-Text), aus dem Fixture-Editor gespeichert, per Doppelklick geöffnet und aus dem Fixture-Ordner geladen
+- Neu: Icons für jeden Kanaltyp am Simple Desk und im Fixture-Editor
+- Neu: Übersicht unter Ein- / Ausgänge mit allen Universen, Netzwerkadaptern, MIDI-Geräten, Loopback-Leitungen und dem Stand echter Controller
+- Neu: MIDI als Ein- und Ausgang eines Universums: Control Changes und Noten auf einem MIDI-Kanal werden zu DMX-Kanälen 1 bis 256
+- Neu: Handbuch mit Links zwischen Kapiteln und zu den Tabs, Zurück-Knopf, Bildern, einer Legende der Kanal-Icons und Kapiteln zur Show-Zeitleiste, zu MIDI-Universen und zum Fixture-Format
+- Neu: F8 öffnet den Tab Show
+- Änderung: Die Handbuch-Suche findet Abschnitte mit allen eingetippten Wörtern, markiert sie, zählt die Treffer pro Kapitel und springt zum ersten
+- Änderung: Der QLC+-Import übernimmt MIDI-Ein- und Ausgänge, ausgeschaltet bis ein Gerät gewählt ist
+
 ## [0.3.3] - 2026-12-15
 - Neu: Effekte schalten ihr Licht selbst an, solange sie laufen und nichts anderes Helligkeit oder Farbe setzt, damit Movements und Lauflichter immer sichtbar sind
 - Neu: Fixture-Ordner lässt sich im Fenster Fixtures hinzufügen und im Menü Bibliothek öffnen, dort abgelegte .qxf-Dateien werden mit Neu laden eingelesen

@@ -7,6 +7,45 @@ use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, S
 #[derive(Default)]
 pub struct State {
     selected: usize,
+    details: bool,
+    midi_in: Option<Vec<String>>,
+    midi_out: Option<Vec<String>>,
+}
+
+fn midi_lists(app: &mut App) -> (Vec<String>, Vec<String>) {
+    if app.io_ui.midi_in.is_none() {
+        app.io_ui.midi_in = Some(crate::midi::list_inputs().unwrap_or_default());
+        app.io_ui.midi_out = Some(crate::midi::list_outputs().unwrap_or_default());
+    }
+    (app.io_ui.midi_in.clone().unwrap_or_default(), app.io_ui.midi_out.clone().unwrap_or_default())
+}
+
+fn midi_combo(ui: &mut egui::Ui, id: impl std::hash::Hash, ports: &[String], value: &mut String) {
+    let text = if value.is_empty() {
+        t("io.midi_pick")
+    } else if ports.contains(value) {
+        value.clone()
+    } else {
+        format!("{}  ({})", value, t("io.midi_missing"))
+    };
+    egui::ComboBox::from_id_salt(id).width(260.0).selected_text(text).show_ui(ui, |ui| {
+        if ports.is_empty() {
+            ui.label(RichText::new(t("io.midi_none")).color(theme::DIM()));
+        }
+        for p in ports {
+            ui.selectable_value(value, p.clone(), p);
+        }
+    });
+}
+
+fn midi_channel(ui: &mut egui::Ui, v: &mut u16) {
+    *v = (*v).min(15);
+    ui.add(
+        egui::DragValue::new(v)
+            .range(0..=15)
+            .custom_formatter(|n, _| format!("{}", n as u16 + 1))
+            .custom_parser(|s| s.trim().parse::<f64>().ok().map(|n| n - 1.0)),
+    );
 }
 
 const LABEL_W: f32 = 150.0;
@@ -56,12 +95,19 @@ pub fn output_text(o: &OutputCfg, ifs: &[NetIf]) -> String {
         }
         Protocol::Osc => format!("OSC · {} {}", t("io.port"), o.port),
         Protocol::Loopback => format!("{} {}", t("io.loop_line"), o.universe),
+        Protocol::Midi => midi_text(&o.midi_device, o.universe),
     }
+}
+
+fn midi_text(device: &str, ch: u16) -> String {
+    let d = if device.is_empty() { t("io.midi_pick") } else { device.to_string() };
+    format!("MIDI · {d} · {} {}", t("io.midi_ch_short"), ch.min(15) + 1)
 }
 
 fn input_text(i: &InputCfg) -> String {
     match i.protocol {
         Protocol::Loopback => format!("{} {}", t("io.loop_line"), i.universe),
+        Protocol::Midi => midi_text(&i.midi_device, i.universe),
         Protocol::Osc => format!("OSC · {} {}", t("io.port"), i.port),
         p => format!("{} {}", p.label(), i.universe),
     }
@@ -93,8 +139,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .frame(egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 6, ..Default::default() }))
         .show_inside(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-                ui.set_max_width(820.0);
-                editor(app, ui)
+                if app.io_ui.details {
+                    ui.set_max_width(820.0);
+                    editor(app, ui)
+                } else {
+                    ui.set_max_width(1100.0);
+                    overview(app, ui)
+                }
             });
         });
 }
@@ -118,16 +169,53 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
                     input: None,
                 });
                 app.io_ui.selected = n as usize;
+                app.io_ui.details = true;
                 app.touch();
             }
         });
     });
     ui.add_space(6.0);
     let ifs = app.netifs.clone();
+    {
+        let sel = !app.io_ui.details;
+        let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+        let p = ui.painter();
+        p.rect_filled(
+            rect,
+            CornerRadius::ZERO,
+            if sel {
+                theme::CARD_HI()
+            } else if r.hovered() {
+                theme::CARD()
+            } else {
+                theme::PANEL()
+            },
+        );
+        if sel {
+            p.rect_filled(Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())), CornerRadius::ZERO, theme::ACCENT());
+        }
+        p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0_f32, theme::LINE()));
+        let g = Rect::from_center_size(Pos2::new(rect.left() + 24.0, rect.center().y), Vec2::splat(12.0));
+        for k in 0..4 {
+            let cell = Rect::from_min_size(g.min + Vec2::new((k % 2) as f32 * 7.0, (k / 2) as f32 * 7.0), Vec2::splat(5.0));
+            p.rect_filled(cell, CornerRadius::ZERO, if sel { theme::ACCENT() } else { theme::DIM() });
+        }
+        p.text(
+            Pos2::new(rect.left() + 40.0, rect.center().y),
+            Align2::LEFT_CENTER,
+            t("io.overview"),
+            FontId::proportional(13.5),
+            theme::STRONG(),
+        );
+        if r.clicked() {
+            app.io_ui.details = false;
+            app.io_ui.midi_in = None;
+        }
+    }
     egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (i, u) in app.project.universes.iter().enumerate() {
-            let sel = app.io_ui.selected == i;
+            let sel = app.io_ui.details && app.io_ui.selected == i;
             let outs: Vec<String> = u.outputs.iter().filter(|o| o.enabled).map(|o| output_text(o, &ifs)).collect();
             let inp = u.input.as_ref().filter(|x| x.enabled).map(input_text);
             let lines = outs.len().max(1) + inp.is_some() as usize;
@@ -179,6 +267,7 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
             }
             if r.clicked() {
                 app.io_ui.selected = i;
+                app.io_ui.details = true;
             }
         }
     });
@@ -305,6 +394,8 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
     let before = u.clone();
     let ifs = app.netifs.clone();
     let show = app.settings.show_addresses;
+    let (midi_in, midi_out) = midi_lists(app);
+    let controllers = app.settings.midi_inputs.clone();
     ui.add_space(2.0);
     ui.horizontal(|ui| {
         ui.add(egui::TextEdit::singleline(&mut u.name).font(egui::TextStyle::Heading).desired_width(280.0));
@@ -419,6 +510,16 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
                             theme::hint(ui, &t("io.loopback_tip"));
                         });
                     }
+                    Protocol::Midi => {
+                        row(ui, &t("io.midi_device"), |ui| {
+                            midi_combo(ui, ("omidi", i, k), &midi_out, &mut o.midi_device);
+                        });
+                        row(ui, &t("io.midi_channel"), |ui| {
+                            midi_channel(ui, &mut o.universe);
+                            theme::hint(ui, &t("io.midi_map_hint"));
+                        });
+                        ui.label(RichText::new(t("io.midi_out_text")).size(12.0).color(theme::DIM()));
+                    }
                 }
             });
         ui.add_space(6.0);
@@ -434,6 +535,7 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
                 Protocol::Sacn => "io.sacn_tip",
                 Protocol::Osc => "io.osc_tip",
                 Protocol::Loopback => "io.loopback_tip",
+                Protocol::Midi => "io.midi_tip",
             };
             if theme::tip(ui.button(format!("+ {}", p.label())), p.label(), &t(key)).clicked() {
                 u.outputs.push(OutputCfg::default_for(p, i as u16));
@@ -469,7 +571,14 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
             row(ui, &t("io.enabled"), |ui| {
                 theme::switch(ui, &mut inp.enabled);
             });
-            if inp.protocol != Protocol::Loopback {
+            if inp.protocol == Protocol::Midi {
+                row(ui, &t("io.midi_device"), |ui| {
+                    midi_combo(ui, ("imidi", i), &midi_in, &mut inp.midi_device);
+                });
+                if controllers.contains(&inp.midi_device) {
+                    ui.label(RichText::new(t("io.midi_also_controller")).size(12.0).color(theme::YELLOW));
+                }
+            } else if inp.protocol != Protocol::Loopback {
                 row(ui, &t("io.interface"), |ui| {
                     adapter_combo(ui, ("iif", i), &ifs, &mut inp.interface, true, show);
                 });
@@ -482,9 +591,15 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
                 Protocol::Osc => t("io.osc_universe"),
                 Protocol::Sacn => t("io.sacn_universe"),
                 Protocol::ArtNet => t("io.artnet_universe"),
+                Protocol::Midi => t("io.midi_channel"),
             };
             row(ui, &ul, |ui| {
-                ui.add(egui::DragValue::new(&mut inp.universe).range(0..=32767));
+                if inp.protocol == Protocol::Midi {
+                    midi_channel(ui, &mut inp.universe);
+                    theme::hint(ui, &t("io.midi_map_hint"));
+                } else {
+                    ui.add(egui::DragValue::new(&mut inp.universe).range(0..=32767));
+                }
             });
             row(ui, &t("io.passthrough"), |ui| {
                 ui.checkbox(&mut inp.passthrough, t("io.passthrough_hint"));
@@ -510,6 +625,7 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         if ui.small_button(t("io.refresh")).on_hover_text(t("io.refresh_tip")).clicked() {
             app.netifs = io::interfaces();
+            app.io_ui.midi_in = None;
         }
         let mut s = app.settings.show_addresses;
         if ui.checkbox(&mut s, t("io.show_addresses")).on_hover_text(t("io.show_addresses_tip")).changed() {
@@ -521,4 +637,302 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
         app.project.universes[i] = u;
         app.touch();
     }
+}
+
+fn uses_adapter(value: &str, ip: &str) -> bool {
+    let v = value.trim();
+    v == ip || ((v.is_empty() || v == "0.0.0.0") && ip != "127.0.0.1")
+}
+
+fn panel(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(theme::CARD())
+        .stroke(Stroke::new(1.0_f32, theme::LINE()))
+        .corner_radius(theme::R)
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(title).strong().color(theme::STRONG()));
+            ui.add_space(6.0);
+            add(ui);
+        });
+}
+
+fn small(ui: &mut egui::Ui, text: impl Into<String>) {
+    ui.label(RichText::new(text.into()).size(12.0).color(theme::DIM()));
+}
+
+fn overview(app: &mut App, ui: &mut egui::Ui) {
+    let ifs = app.netifs.clone();
+    let show = app.settings.show_addresses;
+    let (midi_in, midi_out) = midi_lists(app);
+    let (out, seen_in): (Vec<Vec<u8>>, Vec<bool>) = {
+        let o = app.engine.with(|e| e.output.iter().map(|u| u.to_vec()).collect());
+        let s = app
+            .engine
+            .input
+            .lock()
+            .map(|s| s.seen.iter().map(|x| x.map(|t0| t0.elapsed().as_secs_f32() < 2.0).unwrap_or(false)).collect())
+            .unwrap_or_default();
+        (o, s)
+    };
+    ui.add_space(2.0);
+    ui.label(RichText::new(t("io.overview")).size(18.0).strong().color(theme::STRONG()));
+    small(ui, t("io.overview_text"));
+    ui.add_space(10.0);
+    let mut open = None;
+    let cols = [40.0, 190.0, 80.0, 300.0, 230.0, 120.0];
+    let heads = ["#", "io.col_universe", "io.col_fixtures", "io.col_out", "io.col_in", "io.col_activity"];
+    let width: f32 = cols.iter().sum::<f32>();
+    let (hr, _) = ui.allocate_exact_size(Vec2::new(width, 24.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(hr, CornerRadius::ZERO, theme::n(40, 40, 46));
+    let mut x = hr.left();
+    for (w, h) in cols.iter().zip(heads) {
+        let text = if h == "#" { h.to_string() } else { t(h) };
+        p.text(Pos2::new(x + 8.0, hr.center().y), Align2::LEFT_CENTER, text.to_uppercase(), FontId::proportional(10.5), theme::DIM());
+        x += w;
+    }
+    for (i, u) in app.project.universes.iter().enumerate() {
+        let outs: Vec<String> = u.outputs.iter().filter(|o| o.enabled).map(|o| output_text(o, &ifs)).collect();
+        let inp = u.input.as_ref().filter(|x| x.enabled).map(input_text);
+        let lines = outs.len().max(1);
+        let h = 10.0 + lines as f32 * 18.0;
+        let (rect, r) = ui.allocate_exact_size(Vec2::new(width, h), Sense::click());
+        let p = ui.painter();
+        p.rect_filled(
+            rect,
+            CornerRadius::ZERO,
+            if r.hovered() {
+                theme::CARD_HI()
+            } else if i % 2 == 0 {
+                theme::CARD()
+            } else {
+                theme::PANEL()
+            },
+        );
+        p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0_f32, theme::LINE()));
+        let y = rect.top() + 6.0;
+        let mut x = rect.left();
+        let f = FontId::proportional(12.5);
+        p.text(Pos2::new(x + 8.0, y), Align2::LEFT_TOP, (i + 1).to_string(), FontId::monospace(12.0), theme::DIM());
+        x += cols[0];
+        p.text(Pos2::new(x + 8.0, y), Align2::LEFT_TOP, fit(p, &u.name, f.clone(), cols[1] - 14.0), f.clone(), theme::STRONG());
+        x += cols[1];
+        let n = app.project.fixtures.iter().filter(|f| f.universe == i).count();
+        p.text(Pos2::new(x + 8.0, y), Align2::LEFT_TOP, n.to_string(), f.clone(), theme::TEXT());
+        x += cols[2];
+        if outs.is_empty() {
+            p.text(Pos2::new(x + 8.0, y), Align2::LEFT_TOP, t("io.no_output"), f.clone(), theme::YELLOW);
+        }
+        for (k, o) in outs.iter().enumerate() {
+            let yy = y + k as f32 * 18.0;
+            p.circle_filled(Pos2::new(x + 12.0, yy + 7.0), 3.0, theme::GREEN);
+            p.text(Pos2::new(x + 22.0, yy), Align2::LEFT_TOP, fit(p, o, f.clone(), cols[3] - 30.0), f.clone(), theme::TEXT());
+        }
+        x += cols[3];
+        match &inp {
+            Some(s) => {
+                let live = seen_in.get(i).copied().unwrap_or(false);
+                p.circle_filled(Pos2::new(x + 12.0, y + 7.0), 3.0, if live { theme::BLUE } else { theme::n(80, 80, 86) });
+                p.text(Pos2::new(x + 22.0, y), Align2::LEFT_TOP, fit(p, s, f.clone(), cols[4] - 30.0), f.clone(), theme::TEXT());
+            }
+            None => {
+                p.text(Pos2::new(x + 8.0, y), Align2::LEFT_TOP, "–", f.clone(), theme::DIM());
+            }
+        }
+        x += cols[4];
+        let used = out.get(i).map(|d| d.iter().filter(|v| **v > 0).count()).unwrap_or(0);
+        let bar = Rect::from_min_size(Pos2::new(x + 8.0, y + 3.0), Vec2::new(cols[5] - 50.0, 8.0));
+        p.rect_filled(bar, CornerRadius::ZERO, theme::n(14, 14, 16));
+        let fill = (used as f32 / 512.0).clamp(0.0, 1.0);
+        if used > 0 {
+            p.rect_filled(
+                Rect::from_min_size(bar.min, Vec2::new((bar.width() * fill).max(2.0), bar.height())),
+                CornerRadius::ZERO,
+                theme::ACCENT(),
+            );
+        }
+        p.text(Pos2::new(bar.right() + 6.0, bar.center().y), Align2::LEFT_CENTER, used.to_string(), FontId::monospace(10.5), theme::DIM());
+        if r.on_hover_text(t("io.open_universe")).clicked() {
+            open = Some(i);
+        }
+    }
+    if let Some(i) = open {
+        app.io_ui.selected = i;
+        app.io_ui.details = true;
+    }
+    ui.add_space(6.0);
+    small(ui, t("io.activity_hint"));
+    ui.add_space(14.0);
+    ui.label(RichText::new(t("io.connections")).size(15.0).strong().color(theme::STRONG()));
+    ui.add_space(6.0);
+    let unis = app.project.universes.clone();
+    ui.columns(2, |c| {
+        panel(&mut c[0], &t("io.net_adapters"), |ui| {
+            for n in &ifs {
+                let ip = n.ip.to_string();
+                let mut used = Vec::new();
+                for (i, u) in unis.iter().enumerate() {
+                    if u.outputs
+                        .iter()
+                        .any(|o| o.enabled && matches!(o.protocol, Protocol::ArtNet | Protocol::Sacn) && uses_adapter(&o.interface, &ip))
+                    {
+                        used.push(format!("{} {}", t("io.out_short"), i + 1));
+                    }
+                    if u.input.as_ref().is_some_and(|x| {
+                        x.enabled
+                            && matches!(x.protocol, Protocol::ArtNet | Protocol::Sacn | Protocol::Osc)
+                            && uses_adapter(&x.interface, &ip)
+                    }) {
+                        used.push(format!("{} {}", t("io.in_short"), i + 1));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    theme::dot(ui, if used.is_empty() { theme::n(80, 80, 86) } else { theme::GREEN });
+                    let name = if n.ip.is_loopback() { t("io.this_pc_only") } else { n.name.clone() };
+                    ui.label(RichText::new(name).color(theme::TEXT()));
+                    if show {
+                        ui.label(RichText::new(&ip).monospace().size(11.0).color(theme::DIM()));
+                    }
+                });
+                if !used.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.add_space(16.0);
+                        small(ui, format!("{}: {}", t("io.used_by"), used.join(", ")));
+                    });
+                }
+            }
+            ui.add_space(4.0);
+            small(ui, t("io.adapters_hint"));
+        });
+        c[0].add_space(8.0);
+        panel(&mut c[0], &t("io.loop_lines"), |ui| {
+            let mut lines: Vec<u16> = unis
+                .iter()
+                .flat_map(|u| u.outputs.iter().filter(|o| o.enabled && o.protocol == Protocol::Loopback).map(|o| o.universe))
+                .chain(
+                    unis.iter()
+                        .filter_map(|u| u.input.as_ref().filter(|x| x.enabled && x.protocol == Protocol::Loopback).map(|x| x.universe)),
+                )
+                .collect();
+            lines.sort();
+            lines.dedup();
+            if lines.is_empty() {
+                small(ui, t("io.loop_none"));
+            }
+            for l in lines {
+                let w: Vec<String> = unis
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, u)| u.outputs.iter().any(|o| o.enabled && o.protocol == Protocol::Loopback && o.universe == l))
+                    .map(|(i, _)| (i + 1).to_string())
+                    .collect();
+                let r: Vec<String> = unis
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, u)| u.input.as_ref().is_some_and(|x| x.enabled && x.protocol == Protocol::Loopback && x.universe == l))
+                    .map(|(i, _)| (i + 1).to_string())
+                    .collect();
+                let none = "–".to_string();
+                ui.label(
+                    RichText::new(tf(
+                        "io.loop_line_use",
+                        &[
+                            ("l", l.to_string()),
+                            ("w", if w.is_empty() { none.clone() } else { w.join(", ") }),
+                            ("r", if r.is_empty() { none } else { r.join(", ") }),
+                        ],
+                    ))
+                    .color(theme::TEXT()),
+                );
+            }
+        });
+        panel(&mut c[1], &t("io.midi_devices"), |ui| {
+            let ctrl = &app.settings.midi_inputs;
+            let role = |name: &str, input: bool| -> Vec<String> {
+                let mut v = Vec::new();
+                if input && ctrl.iter().any(|c| c == name) {
+                    v.push(t("io.role_controller"));
+                }
+                for (i, u) in unis.iter().enumerate() {
+                    if input && u.input.as_ref().is_some_and(|x| x.enabled && x.protocol == Protocol::Midi && x.midi_device == name) {
+                        v.push(format!("{} {}", t("io.in_short"), i + 1));
+                    }
+                    if !input && u.outputs.iter().any(|o| o.enabled && o.protocol == Protocol::Midi && o.midi_device == name) {
+                        v.push(format!("{} {}", t("io.out_short"), i + 1));
+                    }
+                }
+                v
+            };
+            if midi_in.is_empty() && midi_out.is_empty() {
+                small(ui, t("io.midi_none"));
+            }
+            for (list, input, head) in [(&midi_in, true, "io.midi_inputs"), (&midi_out, false, "io.midi_outputs")] {
+                if list.is_empty() {
+                    continue;
+                }
+                ui.label(RichText::new(t(head)).size(11.0).color(theme::DIM()));
+                for n in list.iter() {
+                    let r = role(n, input);
+                    ui.horizontal(|ui| {
+                        theme::dot(
+                            ui,
+                            if r.is_empty() {
+                                theme::n(80, 80, 86)
+                            } else if input {
+                                theme::BLUE
+                            } else {
+                                theme::GREEN
+                            },
+                        );
+                        ui.label(RichText::new(n).color(theme::TEXT()));
+                        if !r.is_empty() {
+                            small(ui, format!("· {}", r.join(", ")));
+                        }
+                    });
+                }
+                ui.add_space(4.0);
+            }
+            ui.horizontal(|ui| {
+                if ui.small_button(t("io.refresh_devices")).clicked() {
+                    app.io_ui.midi_in = None;
+                    app.netifs = io::interfaces();
+                }
+            });
+        });
+        c[1].add_space(8.0);
+        panel(&mut c[1], &t("io.controller_ready"), |ui| {
+            let n = app.midi.connected().len();
+            let feedback = app.midi.has_feedback();
+            ui.horizontal(|ui| {
+                theme::dot(ui, if n > 0 { theme::GREEN } else { theme::n(80, 80, 86) });
+                ui.label(RichText::new(tf("io.ctrl_midi", &[("n", n.to_string())])).color(theme::TEXT()));
+                if feedback {
+                    small(ui, t("io.ctrl_feedback"));
+                }
+            });
+            let osc = app.settings.osc_control;
+            ui.horizontal(|ui| {
+                theme::dot(ui, if osc { theme::GREEN } else { theme::n(80, 80, 86) });
+                let text =
+                    if osc { tf("io.ctrl_osc_on", &[("p", app.settings.osc_control_port.to_string())]) } else { t("io.ctrl_osc_off") };
+                ui.label(RichText::new(text).color(theme::TEXT()));
+            });
+            let consoles = unis.iter().filter(|u| u.input.as_ref().is_some_and(|x| x.enabled)).count();
+            ui.horizontal(|ui| {
+                theme::dot(ui, if consoles > 0 { theme::GREEN } else { theme::n(80, 80, 86) });
+                ui.label(RichText::new(tf("io.ctrl_inputs", &[("n", consoles.to_string())])).color(theme::TEXT()));
+            });
+            ui.add_space(6.0);
+            small(ui, t("io.controller_text"));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.button(t("io.open_controllers")).clicked() {
+                    app.st.page = super::settings_tab::Page::Controllers;
+                    app.overlay = Some(super::Overlay::Settings);
+                }
+            });
+        });
+    });
 }

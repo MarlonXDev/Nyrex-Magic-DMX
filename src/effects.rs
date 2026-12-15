@@ -202,6 +202,64 @@ pub fn sample(p: &EffectParams, phase: f64, index: usize, count: usize) -> Sampl
             let k = if lit { (1.0 - local).powf(2.0) } else { 0.0 };
             s.rgb = Some(mix(col(p.color_b), col(p.color_a), k));
         }
+        EffectKind::Scanner => {
+            let pos = tri(phase) * (n.saturating_sub(1)) as f64;
+            let d = (i as f64 - pos).abs();
+            let tail = (w * n as f64 * 0.6).max(0.5);
+            s.intensity = Some((1.0 - d / tail).max(0.0).powf(1.6) as f32);
+        }
+        EffectKind::StrobeBurst => {
+            let on_part = fract(phase) < 0.4;
+            let flash = fract(phase * 24.0) < 0.3;
+            s.intensity = Some(if on_part && flash { 1.0 } else { 0.0 });
+        }
+        EffectKind::Riser => {
+            let p0 = fract(phase);
+            let rate = 2.0 + 30.0 * p0 * p0;
+            let local = fract(phase * rate);
+            let level = 0.3 + 0.7 * p0;
+            s.intensity = Some(if local < 0.5 { level as f32 } else { 0.0 });
+        }
+        EffectKind::CenterOut => {
+            let mid = (n as f64 - 1.0) / 2.0;
+            let d = if n > 1 { (index as f64 - mid).abs() / mid.max(0.5) } else { 0.0 };
+            let x2 = fract(phase - d * 0.5 * p.spread as f64);
+            s.intensity = Some((1.0 - x2 / w.max(0.05)).max(0.0) as f32);
+        }
+        EffectKind::OddEven => {
+            let half = fract(phase) < 0.5;
+            s.intensity = Some(if (index % 2 == 0) == half { 1.0 } else { 0.0 });
+        }
+        EffectKind::GradientWave => {
+            let tt = (0.5 - 0.5 * (TAU * x).cos()) as f32;
+            s.rgb = Some(mix(col(p.color_a), col(p.color_b), tt));
+        }
+        EffectKind::RainbowStrobe => {
+            let step = (phase * 8.0).floor();
+            let on = fract(phase * 8.0) < 0.35;
+            s.rgb = Some(if on { hsv((step * 0.13 + off) as f32, 1.0, 1.0) } else { [0.0; 3] });
+        }
+        EffectKind::ColorBounce => {
+            let mid = (n as f64 - 1.0) / 2.0;
+            let d = if n > 1 { (index as f64 - mid).abs() / mid.max(0.5) } else { 0.0 };
+            let x2 = fract(phase - d * 0.5);
+            s.rgb = Some(if x2 < w.max(0.05) { col(p.color_a) } else { col(p.color_b) });
+        }
+        EffectKind::Chaos => {
+            s.pan = Some(cx + size * (smooth_noise(seed * 307, phase * 4.0) * 2.0 - 1.0));
+            s.tilt = Some(cy + size * (smooth_noise(seed * 401, phase * 4.0 + 0.3) * 2.0 - 1.0));
+        }
+        EffectKind::CircleFan => {
+            let a = TAU * fract(phase);
+            let spread_x = if n > 1 { index as f32 / (n - 1) as f32 * 2.0 - 1.0 } else { 0.0 };
+            s.pan = Some(cx + size * 0.6 * spread_x + size * 0.4 * a.cos() as f32);
+            s.tilt = Some(cy + size * 0.4 * a.sin() as f32);
+        }
+        EffectKind::Swing => {
+            let a = TAU * x;
+            s.pan = Some(cx + size * a.sin() as f32);
+            s.tilt = Some(cy - size * 0.7 * (a.sin().abs() as f32) + size * 0.2);
+        }
         EffectKind::Ballyhoo => {
             let a = TAU * x;
             let dir = if i % 2 == 0 { 1.0 } else { -1.0 };

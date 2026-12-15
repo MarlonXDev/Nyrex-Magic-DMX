@@ -82,6 +82,15 @@ struct Run {
     prev_step: Option<usize>,
     step_start: f64,
     dir: i32,
+    show_level: Option<f32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ShowState {
+    pub id: u32,
+    pub playing: bool,
+    origin: f64,
+    pos: f64,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -113,6 +122,7 @@ pub struct Shared {
     loopback: Vec<[u8; 512]>,
     rng: u64,
     last_project: Option<Arc<Project>>,
+    pub show: Option<ShowState>,
 }
 
 impl Shared {
@@ -181,6 +191,7 @@ impl Shared {
                 prev_step: None,
                 step_start: t,
                 dir: 1,
+                show_level: None,
             });
         }
         if let FunctionBody::Collection { members } = body {
@@ -232,7 +243,119 @@ impl Shared {
         }
     }
 
+    pub fn show_position(&self, id: u32) -> Option<f64> {
+        let s = self.show.as_ref().filter(|s| s.id == id)?;
+        Some(if s.playing { self.time() - s.origin } else { s.pos })
+    }
+
+    pub fn show_playing(&self) -> Option<u32> {
+        self.show.as_ref().filter(|s| s.playing).map(|s| s.id)
+    }
+
+    pub fn show_play(&mut self, id: u32, pos: f64) {
+        let t = self.time();
+        self.runs.retain(|r| r.show_level.is_none());
+        self.show = Some(ShowState { id, playing: true, origin: t - pos.max(0.0), pos: pos.max(0.0) });
+    }
+
+    pub fn show_pause(&mut self) {
+        let t = self.time();
+        if let Some(s) = self.show.as_mut() {
+            if s.playing {
+                s.pos = t - s.origin;
+                s.playing = false;
+            }
+        }
+    }
+
+    pub fn show_seek(&mut self, id: u32, pos: f64) {
+        let t = self.time();
+        let pos = pos.max(0.0);
+        self.runs.retain(|r| r.show_level.is_none());
+        match self.show.as_mut().filter(|s| s.id == id) {
+            Some(s) => {
+                s.pos = pos;
+                s.origin = t - pos;
+            }
+            None => self.show = Some(ShowState { id, playing: false, origin: t - pos, pos }),
+        }
+    }
+
+    pub fn show_stop(&mut self) {
+        self.show = None;
+        self.runs.retain(|r| r.show_level.is_none());
+    }
+
+    fn show_tick(&mut self, project: &Project, t: f64) {
+        let Some(st) = self.show.clone() else {
+            self.runs.retain(|r| r.show_level.is_none());
+            return;
+        };
+        let Some(show) = project.shows.iter().find(|s| s.id == st.id) else {
+            self.show_stop();
+            return;
+        };
+        let pos = if st.playing { t - st.origin } else { st.pos };
+        if st.playing && pos >= show.length {
+            self.show_stop();
+            return;
+        }
+        let mut want: Vec<(u32, f32, f64)> = Vec::new();
+        fn add(project: &Project, want: &mut Vec<(u32, f32, f64)>, fid: u32, level: f32, start: f64, depth: u8) {
+            if depth > 8 {
+                return;
+            }
+            if let Some(FunctionBody::Collection { members }) = project.function(fid).map(|f| &f.body) {
+                for m in members {
+                    if *m != fid {
+                        add(project, want, *m, level, start, depth + 1);
+                    }
+                }
+                return;
+            }
+            match want.iter_mut().find(|w| w.0 == fid) {
+                Some(w) => w.1 = w.1.max(level),
+                None => want.push((fid, level, start)),
+            }
+        }
+        for tr in show.tracks.iter().filter(|tr| !tr.mute) {
+            for c in &tr.clips {
+                if pos >= c.start && pos < c.end() {
+                    add(project, &mut want, c.function, c.level_at(pos), t - (pos - c.start), 0);
+                }
+            }
+        }
+        self.runs.retain(|r| r.show_level.is_none() || want.iter().any(|w| w.0 == r.fid));
+        for (fid, level, start) in want {
+            match self.runs.iter_mut().find(|r| r.fid == fid) {
+                Some(r) => {
+                    if r.show_level.is_some() {
+                        r.show_level = Some(level);
+                    }
+                }
+                None => {
+                    self.order += 1;
+                    self.runs.push(Run {
+                        fid,
+                        order: self.order,
+                        start,
+                        state: RunState::On,
+                        level,
+                        parent: None,
+                        flash: false,
+                        step: 0,
+                        prev_step: None,
+                        step_start: start,
+                        dir: 1,
+                        show_level: Some(level),
+                    });
+                }
+            }
+        }
+    }
+
     pub fn stop_all(&mut self) {
+        self.show_stop();
         let ids: Vec<u32> = self.runs.iter().map(|r| r.fid).collect();
         for id in ids {
             self.stop(id);
@@ -362,7 +485,12 @@ impl Shared {
         let mut out = vec![[0f32; 512]; nu];
         let mut touched = vec![[false; 512]; nu];
         let mut fallback: Vec<(u32, f32, EffectGroup, bool)> = Vec::new();
+        self.show_tick(&project, t);
         for r in self.runs.iter_mut() {
+            if let Some(l) = r.show_level {
+                r.level = l;
+                continue;
+            }
             let (fi, fo) = project.function(r.fid).map(|f| (f.fade_in, f.fade_out)).unwrap_or((0.0, 0.0));
             match r.state {
                 RunState::On => {
@@ -373,7 +501,7 @@ impl Shared {
                 }
             }
         }
-        self.runs.retain(|r| !(matches!(r.state, RunState::Releasing { .. }) && r.level <= 0.0));
+        self.runs.retain(|r| r.show_level.is_some() || !(matches!(r.state, RunState::Releasing { .. }) && r.level <= 0.0));
         self.runs.sort_by_key(|r| r.order);
         let beat = ((t - self.beat_origin) * self.bpm as f64 / 60.0).max(0.0);
         let bpm = self.bpm.max(1.0);
@@ -707,6 +835,7 @@ impl Engine {
             loopback: Vec::new(),
             rng: 0x2545_F491_4F6C_DD1D ^ crate::diag::now_secs(),
             last_project: None,
+            show: None,
         };
         shared.set_project(project);
         let shared = Arc::new(Mutex::new(shared));
@@ -834,6 +963,7 @@ pub fn test_shared(project: Project) -> Shared {
         loopback: Vec::new(),
         rng: 1,
         last_project: None,
+        show: None,
     };
     s.set_project(Arc::new(project));
     s
@@ -957,6 +1087,38 @@ mod tests {
         s.tick(&[]);
         assert_eq!(s.output[0][1], 200);
         assert_eq!(s.output[0][2], 0);
+    }
+
+    #[test]
+    fn show_plays_clips() {
+        let mut p = project();
+        p.shows.push(Show {
+            id: 50,
+            name: "Show".into(),
+            length: 60.0,
+            tracks: vec![Track {
+                name: "T".into(),
+                mute: false,
+                clips: vec![Clip { id: 51, function: 10, start: 5.0, duration: 10.0, fade_in: 2.0, fade_out: 0.0, color: None }],
+            }],
+        });
+        let mut s = test_shared(p);
+        s.show_seek(50, 1.0);
+        s.tick(&[]);
+        assert_eq!(s.output[0][0], 0);
+        s.show_seek(50, 6.0);
+        s.tick(&[]);
+        assert!(s.output[0][0] > 100 && s.output[0][0] < 160, "{}", s.output[0][0]);
+        s.show_seek(50, 10.0);
+        s.tick(&[]);
+        assert_eq!(s.output[0][0], 255);
+        s.show_seek(50, 20.0);
+        s.tick(&[]);
+        assert_eq!(s.output[0][0], 0);
+        s.show_seek(50, 10.0);
+        s.stop_all();
+        s.tick(&[]);
+        assert_eq!(s.output[0][0], 0);
     }
 
     #[test]

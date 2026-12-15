@@ -27,7 +27,14 @@ struct AddDialog {
 }
 
 pub fn import_qxf(app: &mut App) {
-    let Some(files) = rfd::FileDialog::new().add_filter("QLC+ Fixture", &["qxf"]).pick_files() else { return };
+    let Some(files) = rfd::FileDialog::new()
+        .add_filter(&t("fixtures.file_filter"), &[crate::fixtures::FIXTURE_EXT, "qxf"])
+        .add_filter("Nyrex Magic DMX Fixture", &[crate::fixtures::FIXTURE_EXT])
+        .add_filter("QLC+ Fixture", &["qxf"])
+        .pick_files()
+    else {
+        return;
+    };
     let mut ok = Vec::new();
     let mut bad = Vec::new();
     for f in files {
@@ -259,6 +266,40 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
             delete_fixture(app, id);
         }
     });
+    ui.horizontal(|ui| {
+        let def = crate::fixtures::FixtureDef {
+            manufacturer: f.manufacturer.clone(),
+            model: f.model.clone(),
+            kind: String::new(),
+            modes: vec![crate::fixtures::FixtureMode { name: f.mode.clone(), channels: f.channels.clone() }],
+            source: "own".into(),
+        };
+        if ui.button(t("fixtures.save_library")).on_hover_text(t("fixtures.save_library_tip")).clicked() {
+            let msg = match app.library.save_user(def.clone()) {
+                Ok(()) => tf("fixtures.saved_library", &[("n", def.key())]),
+                Err(e) => e,
+            };
+            app.message = Some((t("fixtures.save_library"), msg));
+        }
+        if ui.button(t("fixtures.export_file")).on_hover_text(t("fixtures.export_file_tip")).clicked() {
+            let name: String = format!("{} {}", def.manufacturer, def.model)
+                .chars()
+                .map(|c| if c.is_alphanumeric() || c == '-' || c == ' ' { c } else { '_' })
+                .collect();
+            if let Some(mut path) = rfd::FileDialog::new()
+                .add_filter("Nyrex Magic DMX Fixture", &[crate::fixtures::FIXTURE_EXT])
+                .set_file_name(format!("{}.{}", name.trim(), crate::fixtures::FIXTURE_EXT))
+                .save_file()
+            {
+                if path.extension().is_none() {
+                    path.set_extension(crate::fixtures::FIXTURE_EXT);
+                }
+                if let Err(e) = crate::fixtures::fixture_to_text(&def).and_then(|t| std::fs::write(&path, t).map_err(|e| e.to_string())) {
+                    app.message = Some((t("fixtures.export_file"), e));
+                }
+            }
+        }
+    });
     if app.fx.selected.is_none() {
         return;
     }
@@ -267,13 +308,19 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
         ui.label(RichText::new(t("fixtures.channels").to_uppercase()).size(10.5).color(theme::DIM()).strong());
         theme::hint(ui, &t("fixtures.channels_hint"));
     });
-    egui::Grid::new("fx_ch").num_columns(3).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
+    egui::Grid::new("fx_ch").num_columns(4).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
         for (i, c) in f.channels.iter_mut().enumerate() {
             ui.label(RichText::new(format!("{}", f.address as usize + i)).color(theme::DIM()));
+            let (r, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+            super::icons::paint(ui.painter(), r, c.kind, theme::n(175, 175, 185));
             ui.add_sized([150.0, 20.0], egui::TextEdit::singleline(&mut c.name));
             egui::ComboBox::from_id_salt(("kind", i)).width(110.0).selected_text(t(c.kind.key())).show_ui(ui, |ui| {
                 for k in ChannelKind::ALL {
-                    ui.selectable_value(&mut c.kind, k, t(k.key()));
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                        super::icons::paint(ui.painter(), r, k, theme::n(175, 175, 185));
+                        ui.selectable_value(&mut c.kind, k, t(k.key()));
+                    });
                 }
             });
             ui.end_row();

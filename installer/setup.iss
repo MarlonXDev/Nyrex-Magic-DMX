@@ -46,7 +46,7 @@ LicenseAccepted=I &accept the agreement
 LicenseNotAccepted=I &do not accept the agreement
 
 [CustomMessages]
-AssocTask=Open .nmdx show files with {#AppName}
+AssocTask=Open .nmdx show files and .nmdxf fixture files with {#AppName}
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -68,6 +68,12 @@ Root: HKA; Subkey: "Software\Classes\NyrexMagicDMX.Show"; ValueType: string; Val
 Root: HKA; Subkey: "Software\Classes\NyrexMagicDMX.Show\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\file-icon.ico,0"; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\NyrexMagicDMX.Show\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".nmdx"; ValueData: ""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\.nmdxf"; ValueType: string; ValueName: ""; ValueData: "NyrexMagicDMX.Fixture"; Flags: uninsdeletevalue; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.nmdxf\OpenWithProgids"; ValueType: string; ValueName: "NyrexMagicDMX.Fixture"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\NyrexMagicDMX.Fixture"; ValueType: string; ValueName: ""; ValueData: "Nyrex Magic DMX Fixture"; Flags: uninsdeletekey; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\NyrexMagicDMX.Fixture\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\file-icon.ico,0"; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\NyrexMagicDMX.Fixture\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".nmdxf"; ValueData: ""; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall; Check: ShouldRelaunch

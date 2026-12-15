@@ -41,7 +41,10 @@ pub fn check(p: &Project) -> Vec<Conflict> {
             push(&mut v, Level::Warning, "conflict.no_output", &[("u", u.name.clone())]);
         }
         for o in u.outputs.iter().filter(|o| o.enabled) {
-            if o.protocol != Protocol::Loopback && o.protocol != Protocol::Osc && o.target.trim().is_empty() && !o.multicast {
+            if o.protocol == Protocol::Midi && o.midi_device.trim().is_empty() {
+                push(&mut v, Level::Error, "conflict.no_midi_device", &[("u", u.name.clone())]);
+            }
+            if !matches!(o.protocol, Protocol::Loopback | Protocol::Osc | Protocol::Midi) && o.target.trim().is_empty() && !o.multicast {
                 push(&mut v, Level::Error, "conflict.no_target", &[("u", u.name.clone())]);
             }
             let key = match o.protocol {
@@ -50,6 +53,7 @@ pub fn check(p: &Project) -> Vec<Conflict> {
                 Protocol::Sacn => format!("sacn {} {}", o.target.trim(), o.universe),
                 Protocol::Osc => format!("osc {}:{}", o.target.trim(), o.port),
                 Protocol::Loopback => format!("loop {}", o.universe),
+                Protocol::Midi => format!("midi {} {}", o.midi_device, o.universe),
             };
             if let Some((_, other)) = targets.iter().find(|(k, other)| *k == key && *other != ui) {
                 push(

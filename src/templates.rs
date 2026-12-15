@@ -57,6 +57,11 @@ pub const TEMPLATES: &[EffectTemplate] = &[
     tpl("tpl.lissajous", K::Lissajous, 0.1, 0.8, 0.25),
     tpl("tpl.scissors", K::Scissor, 0.35, 0.8, 0.0),
     tpl("tpl.search", K::RandomMove, 0.3, 0.7, 1.0),
+    tpl("tpl.chaos", K::Chaos, 1.2, 0.9, 1.0),
+    tpl("tpl.circle_fan", K::CircleFan, 0.25, 0.8, 0.0),
+    tpl("tpl.swing", K::Swing, 0.35, 0.8, 0.3),
+    beat(tpl("tpl.ballyhoo_beat", K::Ballyhoo, 1.0, 1.0, 0.5), 4.0),
+    beat(high(tpl("tpl.crowd_wave", K::Wave, 1.0, 0.5, 1.0), 0.35), 2.0),
     tpl("tpl.rainbow_wave", K::Rainbow, 0.2, 0.5, 1.0),
     tpl("tpl.rainbow_all", K::Rainbow, 0.08, 0.5, 0.0),
     tpl("tpl.police", K::Police, 1.0, 0.5, 1.0),
@@ -74,6 +79,14 @@ pub const TEMPLATES: &[EffectTemplate] = &[
     beat(tpl("tpl.pulse_wave", K::Pulse, 1.0, 0.5, 1.0), 2.0),
     tpl("tpl.lightning", K::Lightning, 0.5, 0.5, 1.0),
     tpl("tpl.fire", K::Fire, 6.0, 0.5, 1.0),
+    width(tpl("tpl.scanner", K::Scanner, 0.5, 0.5, 1.0), 0.3),
+    tpl("tpl.strobe_burst", K::StrobeBurst, 0.5, 0.5, 0.0),
+    beat(tpl("tpl.riser", K::Riser, 0.125, 0.5, 0.0), 16.0),
+    beat(width(tpl("tpl.center_out", K::CenterOut, 1.0, 0.5, 1.0), 0.35), 1.0),
+    beat(tpl("tpl.odd_even", K::OddEven, 1.0, 0.5, 0.0), 1.0),
+    colors(tpl("tpl.gradient_wave", K::GradientWave, 0.25, 0.5, 1.0), [255, 0, 160], [0, 160, 255]),
+    beat(tpl("tpl.rainbow_strobe", K::RainbowStrobe, 1.0, 0.5, 1.0), 2.0),
+    beat(width(colors(tpl("tpl.color_bounce", K::ColorBounce, 1.0, 0.5, 1.0), [255, 255, 255], [120, 0, 255]), 0.3), 1.0),
 ];
 
 pub fn fitting(project: &Project, group: EffectGroup) -> Vec<u32> {

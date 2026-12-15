@@ -2,15 +2,20 @@
 
 Nyrex Magic DMX controls lights over DMX from your desktop. You patch your fixtures, build looks as scenes, chasers and effects, and play the show with mouse, keyboard and hotkeys on the virtual console. No hardware controller is needed. The DMX goes out over the network as Art-Net, sACN or OSC, for example to real DMX nodes or to HNode for VRSL worlds in VRChat. Shows are saved as `.nmdx` files.
 
-Open this handbook at any time with **F1** or **Help > Handbook**. Click a chapter on the left to jump to it; the chapter you are reading is marked. The search box above the chapters filters them.
+Open this handbook at any time with **F1** or **Help > Handbook**. Click a chapter on the left to jump to it; the chapter you are reading is marked.
+
+Blue underlined words are links. They jump to another chapter or open the tab they name, and **Back** at the top left returns to where you were. The search box finds every chapter that contains all the words you type, marks them in yellow and shows the number of hits next to each chapter; Enter jumps to the first hit. The meaning of the small channel icons is listed under [Channel icons](#Channel icons).
+
+![The main window with the Virtual Console](img:main)
 
 ## Quick start
 
-1. Open **Inputs / Outputs**. Universe 1 already sends **Art-Net to 127.0.0.1**. That reaches HNode or any other Art-Net receiver on the same PC. For lights on your network see the chapter Universes, inputs and outputs.
-2. Open **Fixtures** and press **+ Add fixture**. Pick a fixture on the left, choose the mode, how many you have and the start address, and press **Add**.
-3. Open **Functions** and press **+ Scene**. Tick the fixtures that belong to the scene, set the values, and press **▶ Test** to see it on the lights.
-4. Open **Virtual Console**, press **Edit**, then **Buttons for all functions**. Press **Done**.
+1. Open [Inputs / Outputs](tab:io). Universe 1 already sends **Art-Net to 127.0.0.1**. That reaches HNode or any other Art-Net receiver on the same PC. For lights on your network see [Universes, inputs and outputs](#Universes, inputs and outputs).
+2. Open [Fixtures](tab:fixtures) and press **+ Add fixture**. Pick a fixture on the left, choose the mode, how many you have and the start address, and press **Add**.
+3. Open [Functions](tab:functions) and press **+ Scene**, or pick a ready-made effect in the [Effect gallery](#Effect gallery). Tick the fixtures that belong to the scene, set the values, and press **▶ Test** to see it on the lights.
+4. Open [Virtual Console](tab:console), press **Edit**, then **Buttons for all functions**. Press **Done**.
 5. Click the buttons to play your show. Save with **Ctrl+S**.
+6. To plan a whole set in advance, lay it out on the [Show timeline](#Show timeline).
 
 ## The window
 
@@ -20,7 +25,7 @@ The top row holds the two menus and the work areas.
 
 - **File** has New show, Open, the recently opened shows, Save, Save as, the QLC+ show import, Settings and Quit.
 - **Help** opens this handbook and the About window.
-- The tabs **Fixtures**, **Functions**, **Virtual Console**, **Simple Desk**, **Inputs / Outputs** and **Monitor** are the work areas. Hover over a tab to see what it is for.
+- The tabs **Fixtures**, **Functions**, **Virtual Console**, **Simple Desk**, **Inputs / Outputs**, **Monitor** and **Show** are the work areas. Hover over a tab to see what it is for.
 
 When a new version is out, a purple bar appears above the menus. **Update now** installs it, **What's new** shows the release notes, the X hides the bar until later (a small orange button at the top right brings it back).
 
@@ -62,6 +67,18 @@ A universe is 512 DMX channels. A new show has four. On **Inputs / Outputs** the
 
 Each universe can have **several outputs at the same time**, for example Art-Net to HNode and sACN to a node on stage. Add one with the buttons under the outputs, switch it on or off with its switch, and remove it with the X. The list on the left shows in plain words where each universe sends to.
 
+### Overview of all connections
+
+**Overview** at the top of the universe list shows everything at once, like the input/output page of QLC+:
+
+- A table with every universe, its fixtures, where it sends to, what it listens to and how many of its 512 channels are above zero. A green dot means the output is on, a blue dot means data is coming in right now. Click a row to change that universe.
+- **Network adapters** lists the adapters of this PC and which universes send or listen on each one.
+- **MIDI devices** lists the plugged-in MIDI inputs and outputs and what each one is used for: as a controller or as the input or output of a universe. **Refresh** looks again after you plug something in.
+- **Loopback lines** shows which universe writes to a line and which one reads it.
+- **Physical controllers** shows at a glance whether a MIDI controller, OSC control and DMX inputs are ready. **Controller settings** opens the page where you switch controllers on.
+
+![The overview on Inputs / Outputs](img:io)
+
 ### Art-Net
 
 Art-Net is the most common way to send DMX over a network.
@@ -94,9 +111,19 @@ OSC sends every changed channel as a value from 0.0 to 1.0, for example to Touch
 
 A loopback output copies a universe to a numbered loopback line. Another universe can use that line as its input. That way one universe can be fed into another inside the program.
 
+### MIDI
+
+A universe can also send and receive MIDI, the same way the MIDI plugin of QLC+ does. Choose the **MIDI device** and the **MIDI channel** (1 to 16):
+
+- DMX channels 1 to 128 are control changes 0 to 127.
+- DMX channels 129 to 256 are notes 0 to 127.
+- MIDI values 0 to 127 become DMX values 0 to 255, and back.
+
+As an **output** this drives motor faders, LED controllers or another program over MIDI; only changed channels are sent. As an **input** a fader box or a lighting desk with MIDI can play a universe directly. On Windows only one program, and only one place in this program, can open a MIDI device. Use a device either here or as a controller in [Controllers (MIDI)](#Controllers (MIDI)), not in both.
+
 ### Inputs and passthrough
 
-Each universe can have one input: Art-Net, sACN, OSC or loopback. Choose the type, the adapter, the port and the universe number to listen to. With **Passthrough** the received values are mixed into the universe; the higher value wins for each channel. The text under the input shows whether data arrives. Input channels can also control console widgets (see External control).
+Each universe can have one input: Art-Net, sACN, OSC, MIDI or loopback. Choose the type, the adapter, the port and the universe number to listen to. With **Passthrough** the received values are mixed into the universe; the higher value wins for each channel. The text under the input shows whether data arrives. Input channels can also control console widgets (see External control).
 
 ## Fixtures
 
@@ -114,10 +141,38 @@ Several fixtures get numbers after the name, for example Par 1, Par 2.
 
 - **Generic** fixtures: dimmer, RGB, RGBW, RGBA, RGBWAUV, moving head spot and wash, strobe, fog machine, laser, and generic devices with 2 to 32 channels.
 - **VRSL** moving head and static light for VRChat worlds.
-- **Own** marks your own fixtures. Add them with **Library > Import fixture file (.qxf)**, or put `.qxf` files into the fixture folder (**Open fixture folder** in the Add fixtures window or in the Library menu) and press **Reload**.
+- **Own** marks your own fixtures. Add them with **Library > Import fixture file**, or put `.nmdxf` or `.qxf` files into the fixture folder (**Open fixture folder** in the Add fixtures window or in the Library menu) and press **Reload**. See [Fixture files (.nmdxf)](#Fixture files (.nmdxf)).
 - **QLC+** marks fixtures from the QLC+ library on this PC. If QLC+ is installed, its library and your own QLC+ fixtures are found when the program starts. **Library > Rescan QLC+ fixtures** looks again, for example after you made a new fixture in QLC+.
 
 All groups start closed, so the list stays short; click a group to open it. While you search, every group with a match is open. Click the **star** in front of a fixture to add it to **Favorites**, which is always the first group. The same fixture never shows up twice, even when it is built in and also in your QLC+ library.
+
+### Fixture files (.nmdxf)
+
+Nyrex Magic DMX has its own fixture format, `.nmdxf`. It is plain JSON text, so it can be read and changed in any text editor, shared with friends or kept on GitHub. A file holds the manufacturer, the model, and every mode with its channels, each with a name, a type and optional ranges:
+
+```
+{
+  "format": "nyrex-magic-dmx-fixture",
+  "format_version": 1,
+  "manufacturer": "Generic",
+  "model": "RGBW Par",
+  "modes": [
+    { "name": "5 channel", "channels": [
+      { "name": "Dimmer", "kind": "Dimmer" },
+      { "name": "Red", "kind": "Red" },
+      { "name": "Green", "kind": "Green" },
+      { "name": "Blue", "kind": "Blue" },
+      { "name": "White", "kind": "White" }
+    ] }
+  ]
+}
+```
+
+- **Save to my library** in the fixture editor stores a fixture as `.nmdxf` in your fixture folder, so it shows up under Own next time.
+- **Save as file (.nmdxf)** writes it anywhere, for example to send it to someone.
+- **Import fixture file** reads `.nmdxf` and QLC+ `.qxf` files. A double-click on a `.nmdxf` file in Windows adds it to your library too.
+
+The channel types are the ones listed under [Channel icons](#Channel icons).
 
 ### Editing fixtures and channel types
 
@@ -166,11 +221,13 @@ With **Time in beats** fade and hold count in beats of the global BPM, so the ch
 
 ### Effects
 
-Effects create values live. Choose the effect type, then the fixtures, in the order the effect should run across them. There are 44 effect types:
+Effects create values live. Choose the effect type, then the fixtures, in the order the effect should run across them. The quickest start is the [Effect gallery](#Effect gallery). There are 55 effect types:
 
-- **Intensity**: pulse, saw up, ramp down, blink, strobe, chase, bounce chase, flicker, sparkle, fire, lightning, breathe, heartbeat, random strobe.
-- **Color**: rainbow, color fade, color chase, police, color strobe, random colors, two colors alternating, color sparkle.
-- **Movement**: circle, figure eight, horizontal and vertical line, square, diamond, fan, random movement, ballyhoo, tilt wave, pan sweep, tilt sweep, spiral, cross, pendulum, flower, triangle, star, Lissajous loop, scissors, tilt fan, bounce.
+- **Intensity**: pulse, saw up, ramp down, blink, strobe, chase, bounce chase, flicker, sparkle, fire, lightning, breathe, heartbeat, random strobe, scanner, strobe burst, build-up, center out, odd / even.
+- **Color**: rainbow, color fade, color chase, police, color strobe, random colors, two colors alternating, color sparkle, gradient wave, rainbow strobe, color center out.
+- **Movement**: circle, figure eight, horizontal and vertical line, square, diamond, fan, random movement, ballyhoo, tilt wave, pan sweep, tilt sweep, spiral, cross, pendulum, flower, triangle, star, Lissajous loop, scissors, tilt fan, bounce, chaos, circle fan, swing.
+
+![The effect editor](img:effect)
 
 The editor is built from top to bottom:
 
@@ -183,9 +240,13 @@ The editor is built from top to bottom:
 
 **Light on automatically** is on by default. While the effect runs it turns the dimmer up, and for moving heads also white, as long as nothing else controls brightness or color. So a movement is never running in the dark, and a chase on RGB lights is visible without setting a color first. As soon as a scene, preset or effect sets the brightness or color, that one is used.
 
-### Effect templates
+### Effect gallery
 
-**Effect templates** under the new-function buttons holds over 30 ready-made effects: movements such as Ballyhoo, Audience sweep, Crossing beams, Fan out or Bounce on the beat, color effects such as Rainbow wave, Police or Ocean, and intensity effects such as Chase on the beat, Random strobe or Heartbeat. A click creates the effect with all fitting fixtures of your show already ticked: moving heads for movements, RGB fixtures for colors. Change it afterwards like any other effect.
+**Effect gallery** under the new-function buttons shows over 45 ready-made effects as cards, each with a moving preview, so you see what an effect does before you use it. The tabs at the top filter by **Movement**, **Color** and **Light and strobe**. Hover over a card for a short description; the line under the name tells how many lights of your show fit.
+
+Among them are big movements such as Ballyhoo, Chaos, Circle fan, Swing or Crossing beams, color effects such as the pink and blue gradient wave or the rainbow strobe, and intensity effects such as Scanner, Strobe burst, Center out and the 16-beat Build-up that gets faster until the drop. A click creates the effect with all fitting lights of your show already chosen: moving heads for movements, RGB fixtures for colors. Change it afterwards like any other effect. The same effects are in the library of the [Show timeline](#Show timeline).
+
+![The effect gallery](img:gallery)
 
 ### Collections
 
@@ -270,7 +331,7 @@ With **Light up controller buttons** the pads of controllers with LEDs light up 
 
 The Simple Desk shows a fader for every one of the 512 channels of the selected universe. Scroll sideways with the scroll bar at the bottom, or jump with **Go to channel** and the range buttons.
 
-Every fixture has a frame around its faders with its name and channel range on top, and a bright line marks where the fixture ends. Each fader shows the channel number, the channel name and a colored line for its type.
+Every fixture has a frame around its faders with its name and channel range on top, and a bright line marks where the fixture ends. Each fader shows the channel number, an icon for the channel type, the channel name and a colored line for the type.
 
 - Drag a fader, or use the **mouse wheel** over it (Shift for steps of 10).
 - **Right-click** a fader for full, half, zero or release.
@@ -281,11 +342,49 @@ Every fixture has a frame around its faders with its name and channel range on t
 
 A channel you touched on the desk **overrides the whole show** and is marked orange; the counter in the toolbar shows how many are held. **Release universe** and **Release all universes** give them back. The grey fill inside a fader shows what actually goes out.
 
+![The Simple Desk with its channel icons](img:desk)
+
+### Channel icons
+
+Every channel type has its own small icon on the Simple Desk. The type comes from the fixture definition and can be changed in the fixture editor (see [Editing fixtures and channel types](#Editing fixtures and channel types)).
+
+[[icons]]
+
+Color channels show a dot in their color. Dimmer is a half-filled circle, pan and tilt are arrows in their direction, and the fine channels of pan and tilt have small marks on the arrow. Shutter or strobe is a lightning bolt, speed is a double chevron, gobo is a disc with holes, prism a triangle, beam or zoom a cone of light, and a gear marks maintenance channels such as lamp on or reset.
+
 ## Monitor
 
 - **Channels** shows all 512 values of a universe as a grid. The legend on top explains the colors and short labels (DIM, R, G, B, PAN, TILT, STRB and so on), a bright line marks where a fixture starts, and neighbouring fixtures have different shades. Hover over a cell to see fixture, category and channel.
 - **Fixtures** shows every fixture as a card with its current color and brightness, sorted into categories: moving heads, color / LED, dimmers, strobes, effects and other.
 - **List** shows every fixture in one line with all of its channels and values, sorted the same way.
+
+## Show timeline
+
+The [Show](tab:show) tab plans a whole set in advance, on a timeline like in a video editor. Scenes, effects, movements and colors become clips on tracks, and the show plays them at the right moment, for one hour, two or three.
+
+![A show with three tracks](img:show)
+
+### Building a show
+
+1. Press **+ New show**. Give it a name next to the list and choose the **Length**; **1 h**, **2 h** and **3 h** set it with one click. The show also grows by itself when you place a clip past the end.
+2. The **Library** on the left holds everything you can place: colors, your effects, scenes and chasers, and the effect templates. Search with the field on top.
+3. Drag an entry onto a track, or double-click it to place it at the playhead on the selected track. A color or a template creates the matching scene or effect with all fitting lights for you.
+4. **+ Track** adds a track. Tracks play at the same time, so one can hold colors, one movements and one strobes. **M** mutes a track, X removes it.
+
+### Clips, fades and colors
+
+- Drag a clip to move it, drag its left or right edge to make it shorter or longer. With **Snap** on, clips snap to the start, the playhead and the edges of other clips.
+- Click a clip to edit it below the timeline: function, start, length, **fade in** and **fade out**. The slopes at the ends of a clip show the fades.
+- A color clip has its own palette and an **Own color** field. Below it you choose which lights take the color.
+- Double-click a clip to open its function in the Functions tab.
+- **Delete** removes the selected clip, **Ctrl+D** duplicates it, **Esc** clears the selection.
+
+### Playing a show
+
+- **Space** plays and pauses, **Home** jumps back to the start, the square stops. The blue time readout shows where you are.
+- Click or drag on the time ruler to jump to a point; the show plays from there with effects in the right phase.
+- The mouse wheel scrolls through time, **Ctrl+wheel** zooms at the mouse, **Shift+wheel** scrolls the tracks, and the right mouse button drags the view. **Whole show** fits everything on the screen.
+- A playing show works together with the console. Starting something on the console takes over those lights; **STOP ALL** also stops the show.
 
 ## How the output is mixed
 
@@ -311,7 +410,8 @@ For every channel the program works out one value, about 44 times per second:
 - **Ctrl+R**: release all Simple Desk channels
 - **Page Up / Page Down**: previous or next console page, **Ctrl+1 … Ctrl+5**: console page 1 to 5
 - **Ctrl+E**: console edit mode on or off
-- **F2 … F7**: Fixtures, Functions, Virtual Console, Simple Desk, Inputs / Outputs, Monitor
+- **F2 … F8**: Fixtures, Functions, Virtual Console, Simple Desk, Inputs / Outputs, Monitor, Show
+- On the Show tab: **Space** play and pause, **Home** back to the start, **Delete** remove clip, **Ctrl+D** duplicate clip
 - **F11**: full screen
 
 These show hotkeys can be changed in Settings > Hotkeys. Shows made with an older version start with fewer hotkeys; **Add standard hotkeys** adds the missing ones without touching keys you already use. Hotkeys are paused while you type in a text field or while a window like this one is open.
@@ -320,7 +420,7 @@ These show hotkeys can be changed in Settings > Hotkeys. Shows made with an olde
 
 **File > Import QLC+ workspace (.qxw)** converts a QLC+ show:
 
-- universes with Art-Net, E1.31, OSC and loopback outputs and inputs, including IP addresses and universe numbers
+- universes with Art-Net, E1.31, OSC, MIDI and loopback outputs and inputs, including IP addresses and universe numbers (MIDI ones start switched off until you pick the device)
 - fixtures, with their real channel layout when the fixture definition is found on this PC
 - scenes, chasers, sequences, EFX (as movement effects), RGB matrices (as the closest color effect) and collections
 - the virtual console: buttons with their keys and colors, faders, cue lists, XY pads and frame titles
@@ -389,4 +489,6 @@ English is the default. German is built in; switch in Settings > General. To add
 - **A hotkey does nothing**: close any open window and click into the program; hotkeys pause while you type.
 - **Nothing reaches a real node**: pick the right network adapter and use the node's IP or the broadcast address.
 - **A MIDI controller does nothing**: check Settings > Controllers. It must be switched on and show a green dot, and Last message must change when you press a pad. Then teach the pad to a widget.
+- **A MIDI universe does nothing**: pick the device and the MIDI channel on Inputs / Outputs, and make sure the same device is not also switched on under Settings > Controllers.
+- **The show timeline stays dark**: check that the track is not muted (M) and that the clips have lights; the playhead must be over a clip.
 - **Nothing happens when the program is started again**: it is already open; the open window comes to the front.

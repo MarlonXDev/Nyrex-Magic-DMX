@@ -12,16 +12,18 @@ pub enum Protocol {
     Sacn,
     Osc,
     Loopback,
+    Midi,
 }
 
 impl Protocol {
-    pub const ALL: [Protocol; 4] = [Protocol::ArtNet, Protocol::Sacn, Protocol::Osc, Protocol::Loopback];
+    pub const ALL: [Protocol; 5] = [Protocol::ArtNet, Protocol::Sacn, Protocol::Osc, Protocol::Midi, Protocol::Loopback];
     pub fn label(self) -> &'static str {
         match self {
             Protocol::ArtNet => "Art-Net",
             Protocol::Sacn => "E1.31 (sACN)",
             Protocol::Osc => "OSC",
             Protocol::Loopback => "Loopback",
+            Protocol::Midi => "MIDI",
         }
     }
 }
@@ -40,6 +42,8 @@ pub struct OutputCfg {
     pub multicast: bool,
     #[serde(default = "default_osc_path")]
     pub osc_path: String,
+    #[serde(default)]
+    pub midi_device: String,
 }
 
 fn default_priority() -> u8 {
@@ -62,6 +66,7 @@ impl OutputCfg {
             priority: 100,
             multicast: false,
             osc_path: default_osc_path(),
+            midi_device: String::new(),
         }
     }
 
@@ -77,10 +82,13 @@ impl OutputCfg {
             Protocol::Osc => {
                 o.port = 9000 + universe;
             }
-            Protocol::Loopback => {
+            Protocol::Loopback | Protocol::Midi => {
                 o.port = 0;
                 o.interface.clear();
                 o.target.clear();
+                if protocol == Protocol::Midi {
+                    o.universe = 0;
+                }
             }
         }
         o
@@ -98,6 +106,7 @@ impl OutputCfg {
             }
             Protocol::Osc => format!("OSC > {}:{}  {}", self.target, self.port, self.osc_path),
             Protocol::Loopback => format!("Loopback line {}", self.universe),
+            Protocol::Midi => format!("MIDI > {} channel {}", self.midi_device, self.universe + 1),
         }
     }
 }
@@ -111,6 +120,8 @@ pub struct InputCfg {
     pub universe: u16,
     #[serde(default)]
     pub passthrough: bool,
+    #[serde(default)]
+    pub midi_device: String,
 }
 
 impl InputCfg {
@@ -123,10 +134,11 @@ impl InputCfg {
                 Protocol::ArtNet => 6454,
                 Protocol::Sacn => 5568,
                 Protocol::Osc => 7700 + universe,
-                Protocol::Loopback => 0,
+                Protocol::Loopback | Protocol::Midi => 0,
             },
-            universe,
+            universe: if protocol == Protocol::Midi { 0 } else { universe },
             passthrough: false,
+            midi_device: String::new(),
         }
     }
 }
@@ -307,6 +319,17 @@ pub enum EffectKind {
     RandomStrobe,
     Alternate,
     ColorSparkle,
+    Scanner,
+    StrobeBurst,
+    Riser,
+    CenterOut,
+    OddEven,
+    GradientWave,
+    RainbowStrobe,
+    ColorBounce,
+    Chaos,
+    CircleFan,
+    Swing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,7 +340,7 @@ pub enum EffectGroup {
 }
 
 impl EffectKind {
-    pub const ALL: [EffectKind; 44] = [
+    pub const ALL: [EffectKind; 55] = [
         EffectKind::Pulse,
         EffectKind::Saw,
         EffectKind::RampDown,
@@ -332,6 +355,11 @@ impl EffectKind {
         EffectKind::Breathe,
         EffectKind::Heartbeat,
         EffectKind::RandomStrobe,
+        EffectKind::Scanner,
+        EffectKind::StrobeBurst,
+        EffectKind::Riser,
+        EffectKind::CenterOut,
+        EffectKind::OddEven,
         EffectKind::Rainbow,
         EffectKind::ColorFade,
         EffectKind::ColorChase,
@@ -340,6 +368,9 @@ impl EffectKind {
         EffectKind::RandomColor,
         EffectKind::Alternate,
         EffectKind::ColorSparkle,
+        EffectKind::GradientWave,
+        EffectKind::RainbowStrobe,
+        EffectKind::ColorBounce,
         EffectKind::Circle,
         EffectKind::Eight,
         EffectKind::LineHorizontal,
@@ -362,14 +393,18 @@ impl EffectKind {
         EffectKind::Scissor,
         EffectKind::TiltFan,
         EffectKind::Bounce,
+        EffectKind::Chaos,
+        EffectKind::CircleFan,
+        EffectKind::Swing,
     ];
 
     pub fn group(self) -> EffectGroup {
         use EffectKind::*;
         match self {
             Pulse | Saw | RampDown | Blink | Strobe | Chase | BounceChase | Flicker | Sparkle | Fire | Lightning | Breathe | Heartbeat
-            | RandomStrobe => EffectGroup::Intensity,
-            Rainbow | ColorFade | ColorChase | Police | ColorStrobe | RandomColor | Alternate | ColorSparkle => EffectGroup::Color,
+            | RandomStrobe | Scanner | StrobeBurst | Riser | CenterOut | OddEven => EffectGroup::Intensity,
+            Rainbow | ColorFade | ColorChase | Police | ColorStrobe | RandomColor | Alternate | ColorSparkle | GradientWave
+            | RainbowStrobe | ColorBounce => EffectGroup::Color,
             _ => EffectGroup::Movement,
         }
     }
@@ -421,6 +456,17 @@ impl EffectKind {
             RandomStrobe => "fx.random_strobe",
             Alternate => "fx.alternate",
             ColorSparkle => "fx.color_sparkle",
+            Scanner => "fx.scanner",
+            StrobeBurst => "fx.strobe_burst",
+            Riser => "fx.riser",
+            CenterOut => "fx.center_out",
+            OddEven => "fx.odd_even",
+            GradientWave => "fx.gradient_wave",
+            RainbowStrobe => "fx.rainbow_strobe",
+            ColorBounce => "fx.color_bounce",
+            Chaos => "fx.chaos",
+            CircleFan => "fx.circle_fan",
+            Swing => "fx.swing",
         }
     }
 
@@ -429,6 +475,15 @@ impl EffectKind {
         match self {
             Strobe | ColorStrobe => 8.0,
             RandomStrobe => 1.5,
+            Scanner => 0.5,
+            StrobeBurst => 0.5,
+            Riser => 0.125,
+            CenterOut | OddEven | ColorBounce => 1.0,
+            GradientWave => 0.25,
+            RainbowStrobe => 1.0,
+            Chaos => 1.2,
+            CircleFan => 0.25,
+            Swing => 0.35,
             Heartbeat => 1.0,
             Alternate => 1.0,
             ColorSparkle => 4.0,
@@ -808,10 +863,11 @@ pub enum GlobalAction {
     TabIo,
     TabMonitor,
     Fullscreen,
+    TabShow,
 }
 
 impl GlobalAction {
-    pub const ALL: [GlobalAction; 26] = [
+    pub const ALL: [GlobalAction; 27] = [
         GlobalAction::Blackout,
         GlobalAction::StopAll,
         GlobalAction::StopLast,
@@ -837,6 +893,7 @@ impl GlobalAction {
         GlobalAction::TabDesk,
         GlobalAction::TabIo,
         GlobalAction::TabMonitor,
+        GlobalAction::TabShow,
         GlobalAction::Fullscreen,
     ];
     pub fn key(self) -> &'static str {
@@ -868,6 +925,7 @@ impl GlobalAction {
             TabIo => "action.tab_io",
             TabMonitor => "action.tab_monitor",
             Fullscreen => "action.fullscreen",
+            TabShow => "action.tab_show",
         }
     }
 }
@@ -905,6 +963,7 @@ pub fn default_hotkeys() -> Vec<GlobalHotkey> {
         k(TabDesk, K::F5, false, false, false),
         k(TabIo, K::F6, false, false, false),
         k(TabMonitor, K::F7, false, false, false),
+        k(TabShow, K::F8, false, false, false),
         k(Fullscreen, K::F11, false, false, false),
     ]
 }
@@ -913,6 +972,63 @@ pub fn default_hotkeys() -> Vec<GlobalHotkey> {
 pub struct GlobalHotkey {
     pub action: GlobalAction,
     pub hotkey: Hotkey,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ColorClip {
+    pub color: [u8; 3],
+    pub fixtures: Vec<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Clip {
+    pub id: u32,
+    pub function: u32,
+    pub start: f64,
+    pub duration: f64,
+    #[serde(default)]
+    pub fade_in: f64,
+    #[serde(default)]
+    pub fade_out: f64,
+    #[serde(default)]
+    pub color: Option<ColorClip>,
+}
+
+impl Clip {
+    pub fn end(&self) -> f64 {
+        self.start + self.duration
+    }
+
+    pub fn level_at(&self, pos: f64) -> f32 {
+        if pos < self.start || pos >= self.end() {
+            return 0.0;
+        }
+        let mut l = 1.0f64;
+        if self.fade_in > 0.0 {
+            l = l.min((pos - self.start) / self.fade_in);
+        }
+        if self.fade_out > 0.0 {
+            l = l.min((self.end() - pos) / self.fade_out);
+        }
+        l.clamp(0.0, 1.0) as f32
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub name: String,
+    #[serde(default)]
+    pub mute: bool,
+    #[serde(default)]
+    pub clips: Vec<Clip>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Show {
+    pub id: u32,
+    pub name: String,
+    pub length: f64,
+    pub tracks: Vec<Track>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -930,6 +1046,8 @@ pub struct Project {
     pub bpm: f32,
     #[serde(default)]
     pub next_id: u32,
+    #[serde(default)]
+    pub shows: Vec<Show>,
 }
 
 fn bpm() -> f32 {
@@ -955,6 +1073,7 @@ impl Default for Project {
             hotkeys: default_hotkeys(),
             bpm: 128.0,
             next_id: 1,
+            shows: Vec::new(),
         }
     }
 }
@@ -967,6 +1086,8 @@ impl Project {
             .map(|f| f.id)
             .chain(self.functions.iter().map(|f| f.id))
             .chain(self.console.pages.iter().flat_map(|p| p.widgets.iter().map(|w| w.id)))
+            .chain(self.shows.iter().map(|s| s.id))
+            .chain(self.shows.iter().flat_map(|s| s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id))))
             .max()
             .unwrap_or(0);
         self.next_id = self.next_id.max(max + 1);

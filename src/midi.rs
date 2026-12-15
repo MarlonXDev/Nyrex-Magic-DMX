@@ -43,6 +43,47 @@ pub fn list_inputs() -> Result<Vec<String>, String> {
     Ok(m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect())
 }
 
+pub fn list_outputs() -> Result<Vec<String>, String> {
+    let m = midir::MidiOutput::new("Nyrex Magic DMX").map_err(|e| e.to_string())?;
+    Ok(m.ports().iter().filter_map(|p| m.port_name(p).ok()).collect())
+}
+
+pub const DMX_CHANNELS: usize = 256;
+
+pub fn to_dmx(bytes: &[u8], midi_channel: u8) -> Option<(usize, u8)> {
+    let m = MidiMsg::parse(bytes)?;
+    let scale = |v: u8| if v >= 127 { 255 } else { v.saturating_mul(2) };
+    match m {
+        MidiMsg::Cc { channel, cc, value } if channel == midi_channel => Some((cc as usize, scale(value))),
+        MidiMsg::Note { channel, note, velocity } if channel == midi_channel => Some((128 + note as usize, scale(velocity))),
+        _ => None,
+    }
+}
+
+pub fn from_dmx(index: usize, value: u8, midi_channel: u8) -> Option<[u8; 3]> {
+    let v = value / 2;
+    let ch = midi_channel & 0x0f;
+    match index {
+        0..=127 => Some([0xb0 | ch, index as u8, v]),
+        128..=255 => Some([if v == 0 { 0x80 | ch } else { 0x90 | ch }, (index - 128) as u8, v]),
+        _ => None,
+    }
+}
+
+pub fn open_output(name: &str) -> Result<midir::MidiOutputConnection, String> {
+    let out = midir::MidiOutput::new("Nyrex Magic DMX").map_err(|e| e.to_string())?;
+    let port =
+        out.ports().into_iter().find(|p| out.port_name(p).ok().as_deref() == Some(name)).ok_or_else(|| "not connected".to_string())?;
+    out.connect(&port, "nmdx-dmx-out").map_err(|e| e.to_string())
+}
+
+pub fn open_input(name: &str, mut f: impl FnMut(&[u8]) + Send + 'static) -> Result<midir::MidiInputConnection<()>, String> {
+    let input = midir::MidiInput::new("Nyrex Magic DMX").map_err(|e| e.to_string())?;
+    let port =
+        input.ports().into_iter().find(|p| input.port_name(p).ok().as_deref() == Some(name)).ok_or_else(|| "not connected".to_string())?;
+    input.connect(&port, "nmdx-dmx-in", move |_, bytes, _| f(bytes), ()).map_err(|e| e.to_string())
+}
+
 fn same_device(a: &str, b: &str) -> bool {
     let clean = |s: &str| {
         s.to_lowercase()
@@ -146,5 +187,11 @@ mod tests {
         assert_eq!(MidiMsg::parse(&[0xf8]), None);
         assert!(same_device("APC MINI", "APC MINI"));
         assert!(same_device("MIDIIN2 (LPMiniMK3 MIDI)", "MIDIOUT2 (LPMiniMK3 MIDI)"));
+        assert_eq!(to_dmx(&[0xb0, 7, 127], 0), Some((7, 255)));
+        assert_eq!(to_dmx(&[0xb1, 7, 64], 0), None);
+        assert_eq!(to_dmx(&[0x92, 10, 50], 2), Some((138, 100)));
+        assert_eq!(from_dmx(7, 255, 0), Some([0xb0, 7, 127]));
+        assert_eq!(from_dmx(138, 0, 2), Some([0x82, 10, 0]));
+        assert_eq!(from_dmx(300, 10, 0), None);
     }
 }

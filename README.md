@@ -6,7 +6,7 @@
 
 <p align="center">
   Lighting control for live shows and VRChat events, right on your desktop.<br>
-  DMX over Art-Net, sACN and OSC. No hardware controller needed.<br>
+  DMX over Art-Net, sACN, OSC and MIDI. No hardware controller needed.<br>
   <a href="https://github.com/MarlonXDev/Nyrex-Magic-DMX/releases/latest">Download</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="handbook/en.md">Handbook</a>
 </p>
 
@@ -14,7 +14,7 @@
   <img src="docs/screenshot-console.png" alt="The virtual console with color buttons, effects, faders, an XY pad, a cue list and a color picker" width="100%">
 </p>
 
-Nyrex Magic DMX lets you patch your lights, build scenes, chasers and effects, and play the show with mouse, keyboard, hotkeys or a MIDI controller on a virtual console. It sends DMX to anything that speaks Art-Net, sACN or OSC, from real nodes on your network to [HNode](https://github.com/Happyrobot33/HNode) for VRSL worlds on the same PC. If you know QLC+, it will feel familiar, and you can bring your QLC+ shows along.
+Nyrex Magic DMX lets you patch your lights, build scenes, chasers and effects, play the show live with mouse, keyboard, hotkeys or a MIDI controller on a virtual console, or plan a whole set on a timeline. It sends DMX to anything that speaks Art-Net, sACN, OSC or MIDI, from real nodes on your network to [HNode](https://github.com/Happyrobot33/HNode) for VRSL worlds on the same PC. If you know QLC+, it will feel familiar, and you can bring your QLC+ shows along.
 
 ## Download
 
@@ -28,29 +28,35 @@ By default the program looks for a new version on every start and quietly every 
 
 1. **Outputs.** Open Inputs / Outputs. Universe 1 already sends Art-Net to `127.0.0.1`, which reaches HNode or any other Art-Net receiver on this PC. For a node on your network, pick the network adapter and press Broadcast.
 2. **Fixtures.** Open Fixtures and press + Add fixture. Choose a fixture, a mode, how many and the start address. Generic and VRSL fixtures are built in, the QLC+ fixture library on your PC is found automatically.
-3. **Looks.** Open Functions and create a scene, a chaser or an effect. ▶ Test shows your changes live on the lights.
+3. **Looks.** Open Functions and create a scene, a chaser or an effect, or pick one in the Effect gallery. ▶ Test shows your changes live on the lights.
 4. **Play.** Open Virtual Console, press Edit, then Buttons for all functions. Press Done and click the buttons. Save with `Ctrl+S`.
+5. **Plan.** Open Show, press + New show and drag colors, effects and scenes from the library onto the tracks. Space plays the show.
 
 ## What it can do
 
-- **Fixtures.** Generic dimmers, RGB, RGBW, RGBA, RGBWAUV, moving heads, strobes, fog, VRSL movers and static lights, your own `.qxf` files (import them or drop them into the fixture folder) and the whole QLC+ library on your PC, grouped by manufacturer with favorites. Channel types can be changed per fixture.
+- **Fixtures.** Generic dimmers, RGB, RGBW, RGBA, RGBWAUV, moving heads, strobes, fog, VRSL movers and static lights, your own fixtures in the program's own `.nmdxf` format (plain JSON, easy to share) or as QLC+ `.qxf` files, and the whole QLC+ library on your PC, grouped by manufacturer with favorites. Every channel type has its own icon and can be changed per fixture.
 - **Scenes, chasers, collections.** Fades in and out, chaser steps with fade and hold in seconds or beats, loop, ping-pong, single shot and random order.
-- **44 effects and 30+ templates.** Ballyhoo, sweeps, waves, crossing beams, spiral, star, bounce, chases, strobes, sparkle, fire, rainbow, police and more, with spread across fixtures, BPM sync and a live preview. Templates create a finished effect with the fitting fixtures in one click, and effects turn their light on by themselves, so a movement never runs in the dark.
+- **55 effects and an effect gallery.** Ballyhoo, chaos, swing, circle fan, sweeps, waves, crossing beams, spiral, scanner, strobe bursts, a 16-beat build-up, chases, sparkle, fire, rainbow, gradient waves, police and more, with spread across fixtures, BPM sync and a live preview. The gallery shows 45+ ready-made effects with a moving preview and creates one with the fitting fixtures in one click. Effects turn their light on by themselves, so a movement never runs in the dark.
+- **Show timeline.** Plan a set of one, two or three hours like in a video editor: tracks, clips for scenes, chasers, effects and colors, fades, snapping, zoom and scrubbing. The show plays together with the live console.
 - **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads, color pickers and cue lists. Every widget can get a hotkey and can be learned to a MIDI pad or fader, an OSC message or a DMX input. Pages are endless: move around with the right mouse button. Edit mode has copy, paste, duplicate, undo and redo.
 - **Presets.** Ready-made rows for brightness, colors, positions, movements and effects, or a complete preset page, built from the fixtures of your show. The last action wins, so presets and effects never block each other.
-- **MIDI controllers.** APC mini, Launchpad, X-Touch or any fader box: switch it on, teach the pads, and they light up while their function runs.
-- **Outputs and inputs.** Art-Net, E1.31 (sACN, unicast or multicast), OSC and loopback, several outputs per universe, as many universes as you need. Inputs can be mixed into a universe.
-- **Live tools.** Simple desk with all 512 faders of a universe, a frame around every fixture, typed values in 0–255 or percent and a jump to any channel, a monitor with fixture categories, tap tempo, Grand Master, blackout and stop all.
+- **MIDI controllers.** APC mini, Launchpad, X-Touch or any fader box: switch it on, teach the pads, and they light up while their function runs. A universe can also take MIDI in or send it out, like the MIDI plugin of QLC+.
+- **Outputs and inputs.** Art-Net, E1.31 (sACN, unicast or multicast), OSC, MIDI and loopback, several outputs per universe, as many universes as you need. Inputs can be mixed into a universe. An overview shows every universe, network adapter, MIDI device and loopback line, and whether your controllers are ready.
+- **Live tools.** Simple desk with all 512 faders of a universe, a frame and channel icons for every fixture, typed values in 0–255 or percent and a jump to any channel, a monitor with fixture categories, tap tempo, Grand Master, blackout and stop all.
 - **QLC+ import.** Workspaces (`.qxw`) with universes, fixtures, scenes, chasers, sequences, EFX, RGB matrices, collections and the virtual console. A report shows what was converted and what was skipped.
 - **Errors and conflicts.** One page lists problems that can stop a show from working, such as overlapping fixtures, universes without output or double hotkeys. One click opens a filled-in GitHub issue.
 - **Your look and language.** Light, Dark and Midnight designs. English, with German built in. More languages and a translated handbook can be added as files.
 
 <p align="center">
-  <img src="docs/screenshot-effects.png" alt="The effect editor with a rainbow wave and its live preview" width="100%">
+  <img src="docs/screenshot-show.png" alt="The show timeline with color, movement and strobe tracks and the clip settings" width="100%">
 </p>
 
 <p align="center">
-  <img src="docs/screenshot-fixtures.png" alt="The fixture list with the channel editor and the address map" width="100%">
+  <img src="docs/screenshot-effects.png" alt="The effect gallery with a moving preview of every effect" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/screenshot-fixtures.png" alt="The fixture list with the channel editor, channel icons and the address map" width="100%">
 </p>
 
 ## HNode and VRSL
@@ -58,7 +64,7 @@ By default the program looks for a new version on every start and quietly every 
 HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.0.1` out of the box, so on the same PC it simply works: keep the Art-Net address `0.0.0.0` and port `6454` in HNode and choose the VRSL serializer. Universe 1 here is Art-Net universe 0, universe 2 is Art-Net universe 1, and so on. Keep the Art-Net input of Nyrex Magic DMX switched off on that PC, because usually only one program can listen on port 6454.
 
 <p align="center">
-  <img src="docs/screenshot-io.png" alt="The inputs and outputs page with an Art-Net output to 127.0.0.1" width="100%">
+  <img src="docs/screenshot-io.png" alt="The overview of all universes, network adapters, MIDI devices and controllers" width="100%">
 </p>
 
 ## Keys and mouse
@@ -77,7 +83,9 @@ HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / save as |
 | `Ctrl+Backspace` | Stop the last started function |
 | `Ctrl+1` … `Ctrl+5` | Console page 1 to 5 |
-| `F2` … `F7` | Switch between the tabs |
+| `F2` … `F8` | Switch between the tabs |
+| `Space` / `Home` on the Show tab | Play or pause the show / back to the start |
+| `Ctrl` + mouse wheel on the Show tab | Zoom the timeline |
 | `F11` | Full screen |
 | `Ctrl+C` / `Ctrl+V` / `Ctrl+D` / `Ctrl+Z` | Copy, paste, duplicate, undo in the console edit mode |
 | Mouse wheel on a desk fader | Change the value (`Shift` for steps of 10) |
@@ -88,7 +96,7 @@ Global hotkeys can be changed in File, Settings, Hotkeys. Widget hotkeys are set
 
 ## Help
 
-The handbook is part of the program (`F1` or Help, Handbook) and works offline, in English and German. It is also here as [handbook/en.md](handbook/en.md). A bug or a wish? File, Settings, Errors & conflicts has a button that opens a GitHub issue with the version, the conflicts and the last errors already filled in.
+The handbook is part of the program (`F1` or Help, Handbook) and works offline, in English and German, with pictures, links between chapters, a legend of the channel icons and a search that marks every hit. It is also here as [handbook/en.md](handbook/en.md). A bug or a wish? File, Settings, Errors & conflicts has a button that opens a GitHub issue with the version, the conflicts and the last errors already filled in.
 
 ## Build from source
 

@@ -78,6 +78,8 @@ struct Sink {
     last: [u8; 512],
     last_full: Instant,
     failures: u32,
+    midi: Option<midir::MidiOutputConnection>,
+    midi_fresh: bool,
 }
 
 pub struct OutputManager {
@@ -111,7 +113,7 @@ impl OutputManager {
         for (u, cfg) in sig {
             self.sinks.push(open_sink(u, cfg));
         }
-        self.active = self.sinks.iter().filter(|s| s.socket.is_some() || s.cfg.protocol == Protocol::Loopback).count();
+        self.active = self.sinks.iter().filter(|s| s.socket.is_some() || s.midi.is_some() || s.cfg.protocol == Protocol::Loopback).count();
     }
 
     pub fn send(&mut self, frames: &[[u8; 512]], loopback: &mut Vec<[u8; 512]>) {
@@ -119,6 +121,26 @@ impl OutputManager {
         for s in self.sinks.iter_mut() {
             let Some(data) = frames.get(s.universe) else { continue };
             match s.cfg.protocol {
+                Protocol::Midi => {
+                    let ch = s.cfg.universe.min(15) as u8;
+                    let fresh = s.midi_fresh;
+                    if let Some(conn) = s.midi.as_mut() {
+                        let mut sent = false;
+                        for c in 0..crate::midi::DMX_CHANNELS {
+                            if fresh || data[c] / 2 != s.last[c] / 2 {
+                                if let Some(msg) = crate::midi::from_dmx(c, data[c], ch) {
+                                    let _ = conn.send(&msg);
+                                    sent = true;
+                                }
+                            }
+                        }
+                        if sent {
+                            self.sent_packets += 1;
+                        }
+                        s.midi_fresh = false;
+                        s.last = *data;
+                    }
+                }
                 Protocol::Loopback => {
                     let line = s.cfg.universe as usize;
                     if loopback.len() <= line {
@@ -188,8 +210,31 @@ fn open_sink(universe: usize, cfg: OutputCfg) -> Sink {
         last: [0; 512],
         last_full: Instant::now() - Duration::from_secs(60),
         failures: 0,
+        midi: None,
+        midi_fresh: true,
     };
     if cfg.protocol == Protocol::Loopback {
+        return sink;
+    }
+    if cfg.protocol == Protocol::Midi {
+        if cfg.midi_device.trim().is_empty() {
+            diag::warn(Category::Output, format!("Universe {}: MIDI output has no device chosen", universe + 1));
+            return sink;
+        }
+        match crate::midi::open_output(&cfg.midi_device) {
+            Ok(c) => {
+                diag::info(Category::Output, format!("Universe {}: output {}", universe + 1, cfg.summary()));
+                sink.midi = Some(c);
+            }
+            Err(e) => diag::error(
+                Category::Output,
+                format!(
+                    "Universe {}: could not open MIDI output '{}' ({e}). Is it plugged in and not used by another program?",
+                    universe + 1,
+                    cfg.midi_device
+                ),
+            ),
+        }
         return sink;
     }
     let bind_ip = if cfg.interface.trim().is_empty() {
@@ -260,13 +305,20 @@ impl Drop for Listener {
 pub struct InputManager {
     pub state: SharedInput,
     listeners: Vec<Listener>,
+    midi: Vec<midir::MidiInputConnection<()>>,
     signature: (Vec<Option<InputCfg>>, Option<u16>),
     events: Sender<ControlEvent>,
 }
 
 impl InputManager {
     pub fn new(events: Sender<ControlEvent>) -> Self {
-        Self { state: Arc::new(Mutex::new(InputState::default())), listeners: Vec::new(), signature: (Vec::new(), None), events }
+        Self {
+            state: Arc::new(Mutex::new(InputState::default())),
+            listeners: Vec::new(),
+            midi: Vec::new(),
+            signature: (Vec::new(), None),
+            events,
+        }
     }
 
     pub fn configure(&mut self, universes: &[Universe], osc_control_port: Option<u16>) {
@@ -277,6 +329,7 @@ impl InputManager {
         }
         self.signature = full;
         self.listeners.clear();
+        self.midi.clear();
         if let Ok(mut st) = self.state.lock() {
             st.data = vec![[0; 512]; universes.len()];
             st.seen = vec![None; universes.len()];
@@ -285,6 +338,41 @@ impl InputManager {
         for (i, cfg) in sig.iter().enumerate() {
             let Some(cfg) = cfg else { continue };
             if cfg.protocol == Protocol::Loopback {
+                continue;
+            }
+            if cfg.protocol == Protocol::Midi {
+                if cfg.midi_device.trim().is_empty() {
+                    continue;
+                }
+                let state = self.state.clone();
+                let ch = cfg.universe.min(15) as u8;
+                let idx = i;
+                match crate::midi::open_input(&cfg.midi_device, move |bytes| {
+                    if let Some((c, v)) = crate::midi::to_dmx(bytes, ch) {
+                        if let Ok(mut st) = state.lock() {
+                            st.packets += 1;
+                            if let Some(d) = st.data.get_mut(idx) {
+                                d[c] = v;
+                            }
+                            if let Some(s) = st.seen.get_mut(idx) {
+                                *s = Some(Instant::now());
+                            }
+                        }
+                    }
+                }) {
+                    Ok(c) => {
+                        diag::info(Category::Input, format!("Universe {}: MIDI input {} connected", i + 1, cfg.midi_device));
+                        self.midi.push(c);
+                    }
+                    Err(e) => diag::error(
+                        Category::Input,
+                        format!(
+                            "Universe {}: could not open MIDI input '{}' ({e}). If it is also switched on under Settings > Controllers, use it in one place only.",
+                            i + 1,
+                            cfg.midi_device
+                        ),
+                    ),
+                }
                 continue;
             }
             let key = (cfg.protocol, cfg.interface.trim().to_string(), cfg.port);
@@ -388,7 +476,7 @@ fn spawn_listener(
                             }
                         }
                     }
-                    Protocol::Loopback => {}
+                    Protocol::Loopback | Protocol::Midi => {}
                 }
             }
         })

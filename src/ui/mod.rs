@@ -4,9 +4,11 @@ mod desk;
 mod fixtures_tab;
 mod functions_tab;
 mod handbook;
+pub mod icons;
 mod io_tab;
 mod monitor;
 mod settings_tab;
+mod show_tab;
 pub mod theme;
 
 use crate::changelog;
@@ -34,6 +36,7 @@ pub enum Tab {
     Desk,
     Io,
     Monitor,
+    Show,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +47,7 @@ pub enum Overlay {
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [Tab::Fixtures, Tab::Functions, Tab::Console, Tab::Desk, Tab::Io, Tab::Monitor];
+    const ALL: [Tab; 7] = [Tab::Fixtures, Tab::Functions, Tab::Console, Tab::Desk, Tab::Io, Tab::Monitor, Tab::Show];
     fn key(self) -> &'static str {
         match self {
             Tab::Fixtures => "tab.fixtures",
@@ -53,6 +56,7 @@ impl Tab {
             Tab::Desk => "tab.desk",
             Tab::Io => "tab.io",
             Tab::Monitor => "tab.monitor",
+            Tab::Show => "tab.show",
         }
     }
     fn tip(self) -> &'static str {
@@ -63,6 +67,7 @@ impl Tab {
             Tab::Desk => "tab.desk_tip",
             Tab::Io => "tab.io_tip",
             Tab::Monitor => "tab.monitor_tip",
+            Tab::Show => "tab.show_tip",
         }
     }
 }
@@ -108,6 +113,7 @@ pub struct App {
     pub mon: monitor::State,
     pub hb: handbook::State,
     pub st: settings_tab::State,
+    pub show_ui: show_tab::State,
     applied_scale: f32,
     last_poll: f64,
     fullscreen: bool,
@@ -176,6 +182,7 @@ impl App {
             mon: Default::default(),
             hb: Default::default(),
             st: Default::default(),
+            show_ui: Default::default(),
             applied_scale: settings.ui_scale,
             last_poll: 0.0,
             fullscreen: false,
@@ -295,6 +302,16 @@ impl App {
     }
 
     pub fn open_path(&mut self, path: &std::path::Path) {
+        let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+        if ext == crate::fixtures::FIXTURE_EXT || ext == "qxf" {
+            let msg = match self.library.import_qxf(path) {
+                Ok(d) => tf("fixtures.imported", &[("list", d.key())]),
+                Err(e) => format!("{}\n\n{e}", path.display()),
+            };
+            self.message = Some((t("fixtures.import_file"), msg));
+            self.tab = Tab::Fixtures;
+            return;
+        }
         match std::fs::read_to_string(path).map_err(|e| e.to_string()).and_then(|t| Project::from_json(&t)) {
             Ok(p) => {
                 self.set_project(p, Some(path.to_path_buf()));
@@ -570,6 +587,7 @@ impl App {
             GlobalAction::TabDesk => self.tab = Tab::Desk,
             GlobalAction::TabIo => self.tab = Tab::Io,
             GlobalAction::TabMonitor => self.tab = Tab::Monitor,
+            GlobalAction::TabShow => self.tab = Tab::Show,
             GlobalAction::Fullscreen => self.fullscreen = !self.fullscreen,
         }
     }
@@ -1544,6 +1562,7 @@ impl eframe::App for App {
                 Tab::Desk => desk::show(self, ui),
                 Tab::Io => io_tab::show(self, ui),
                 Tab::Monitor => monitor::show(self, ui),
+                Tab::Show => show_tab::show(self, ui),
             }
         });
         self.overlays(ctx);

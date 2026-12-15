@@ -315,6 +315,12 @@ pub fn import_workspace(text: &str, lookup: &dyn Fn(&str, &str) -> Option<Fixtur
                     c.port = pr.get("outputPort").and_then(|v| v.parse().ok()).unwrap_or(9000 + uid);
                     Some(c)
                 }
+                "MIDI" => {
+                    rep.warnings.push(format!("Universe {}: MIDI output imported, pick the MIDI device in Inputs/Outputs", id + 1));
+                    let mut c = OutputCfg::default_for(Protocol::Midi, uid);
+                    c.enabled = false;
+                    Some(c)
+                }
                 "Loopback" => {
                     let mut c = OutputCfg::default_for(Protocol::Loopback, uid);
                     c.universe = attr::<u16>(o, "Line").unwrap_or(0);
@@ -340,6 +346,10 @@ pub fn import_workspace(text: &str, lookup: &dyn Fn(&str, &str) -> Option<Fixtur
                 "E1.31" => Some(Protocol::Sacn),
                 "OSC" => Some(Protocol::Osc),
                 "Loopback" => Some(Protocol::Loopback),
+                "MIDI" => {
+                    rep.warnings.push(format!("Universe {}: MIDI input imported, pick the MIDI device in Inputs/Outputs", id + 1));
+                    Some(Protocol::Midi)
+                }
                 "" | "None" => None,
                 other => {
                     rep.warnings.push(format!("Universe {}: input plugin '{other}' is not supported", id + 1));
@@ -355,8 +365,12 @@ pub fn import_workspace(text: &str, lookup: &dyn Fn(&str, &str) -> Option<Fixtur
                     Protocol::Sacn => c.universe = pr.get("universe").and_then(|v| v.parse().ok()).unwrap_or(uid + 1),
                     Protocol::Osc => c.port = pr.get("inputPort").and_then(|v| v.parse().ok()).unwrap_or(7700 + uid),
                     Protocol::Loopback => c.universe = attr::<u16>(i, "Line").unwrap_or(0),
+                    Protocol::Midi => c.universe = 0,
                 }
                 c.enabled = true;
+                if proto == Protocol::Midi {
+                    c.enabled = false;
+                }
                 if proto == Protocol::ArtNet {
                     c.enabled = false;
                     rep.warnings.push(format!(

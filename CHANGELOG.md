@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0] - 2026-12-15
+- New: Show tab with a timeline like a video editor: tracks, clips for scenes, chasers, effects and colors, fades, snapping, zoom, and shows of one to three hours and longer
+- New: Effect gallery with a moving preview of every effect, filtered by movement, color and light
+- New: 11 new effects: scanner, strobe burst, build-up, center out, odd / even, gradient wave, rainbow strobe, color center out, chaos, circle fan and swing
+- New: 13 new ready-made effects in the gallery, among them Chaos, Swing, Ballyhoo and Crowd wave on the beat, Build-up over 16 beats and a pink / blue wave
+- New: Own fixture file format .nmdxf (JSON text), saved from the fixture editor, opened by double-click and loaded from the fixture folder
+- New: Icons for every channel type on the Simple Desk and in the fixture editor
+- New: Overview on Inputs / Outputs with all universes, network adapters, MIDI devices, loopback lines and the state of physical controllers
+- New: MIDI as input and output of a universe: control changes and notes on one MIDI channel become DMX channels 1 to 256
+- New: Handbook links between chapters and to the tabs, a Back button, pictures, a legend of the channel icons and chapters for the show timeline, MIDI universes and the fixture format
+- New: F8 opens the Show tab
+- Changed: Handbook search finds sections that contain all typed words, marks them, counts the hits per chapter and jumps to the first one
+- Changed: QLC+ import takes over MIDI inputs and outputs, switched off until a device is chosen
+
 ## [0.3.3] - 2026-12-15
 - New: Effects turn their light on by themselves while they run, as long as nothing else sets brightness or color, so movements and chases are always visible
 - New: Fixture folder can be opened from the Add fixtures window and the Library menu, .qxf files placed there are loaded with Reload

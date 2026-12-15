@@ -34,7 +34,9 @@ impl Library {
                 let p = e.path();
                 let ext = p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase());
                 let def = match ext.as_deref() {
-                    Some("json") => std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<FixtureDef>(&t).ok()),
+                    Some("json") | Some(crate::fixtures::FIXTURE_EXT) => {
+                        std::fs::read_to_string(&p).ok().and_then(|t| crate::fixtures::fixture_from_text(&t).ok())
+                    }
                     Some("qxf") => std::fs::read_to_string(&p).ok().and_then(|t| crate::qlc::parse_qxf(&t, "folder").ok()),
                     _ => continue,
                 };
@@ -139,7 +141,8 @@ impl Library {
 
     pub fn import_qxf(&mut self, path: &std::path::Path) -> Result<FixtureDef, String> {
         let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let def = crate::qlc::parse_qxf(&text, "QLC+ import")?;
+        let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).unwrap_or_default();
+        let def = if ext == "qxf" { crate::qlc::parse_qxf(&text, "QLC+ import")? } else { crate::fixtures::fixture_from_text(&text)? };
         self.save_user(def.clone())?;
         Ok(def)
     }
@@ -149,8 +152,9 @@ impl Library {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let name: String =
             format!("{}-{}", def.manufacturer, def.model).chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
-        let text = serde_json::to_string_pretty(&def).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(format!("{name}.json")), text).map_err(|e| e.to_string())?;
+        let text = crate::fixtures::fixture_to_text(&def)?;
+        std::fs::write(dir.join(format!("{name}.{}", crate::fixtures::FIXTURE_EXT)), text).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(dir.join(format!("{name}.json")));
         self.user.retain(|d| !(d.manufacturer == def.manufacturer && d.model == def.model));
         self.user.push(def);
         self.user.sort_by(|a, b| a.key().to_lowercase().cmp(&b.key().to_lowercase()));

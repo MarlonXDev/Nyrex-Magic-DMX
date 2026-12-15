@@ -2,15 +2,20 @@
 
 Nyrex Magic DMX steuert Licht über DMX direkt vom Desktop. Du patchst deine Fixtures, baust Looks als Szenen, Chaser und Effekte und spielst die Show mit Maus, Tastatur und Hotkeys auf der Virtual Console. Ein Hardware-Controller ist nicht nötig. Das DMX geht als Art-Net, sACN oder OSC ins Netzwerk, zum Beispiel an echte DMX-Nodes oder an HNode für VRSL-Welten in VRChat. Shows werden als `.nmdx`-Dateien gespeichert.
 
-Dieses Handbuch öffnest du jederzeit mit **F1** oder **Help > Handbook**. Klick links auf ein Kapitel, um hinzuspringen; das Kapitel, das du gerade liest, ist markiert. Das Suchfeld über den Kapiteln filtert sie.
+Dieses Handbuch öffnest du jederzeit mit **F1** oder **Help > Handbook**. Klick links auf ein Kapitel, um hinzuspringen; das Kapitel, das du gerade liest, ist markiert.
+
+Blau unterstrichene Wörter sind Links. Sie springen zu einem anderen Kapitel oder öffnen den Tab, den sie nennen, und **Zurück** oben links bringt dich wieder dahin, wo du warst. Das Suchfeld findet jedes Kapitel, in dem alle eingetippten Wörter vorkommen, markiert sie gelb und zeigt die Trefferzahl neben jedem Kapitel; Enter springt zum ersten Treffer. Was die kleinen Kanal-Icons bedeuten, steht unter [Kanal-Icons](#Kanal-Icons).
+
+![Das Hauptfenster mit der Virtual Console](img:main)
 
 ## Schnellstart
 
-1. Öffne **Ein- / Ausgänge**. Universum 1 sendet schon **Art-Net an 127.0.0.1**. Das erreicht HNode oder jeden anderen Art-Net-Empfänger auf demselben PC. Für Lampen im Netzwerk siehe das Kapitel Universen, Ein- und Ausgänge.
-2. Öffne **Fixtures** und drück **+ Fixture hinzufügen**. Wähle links ein Fixture, dann Modus, Anzahl und Startadresse, und drück **Hinzufügen**.
-3. Öffne **Funktionen** und drück **+ Szene**. Hake die Fixtures an, die dazugehören, stell die Werte ein und drück **▶ Testen**, um es an den Lampen zu sehen.
-4. Öffne **Virtual Console**, drück **Bearbeiten** und dann **Buttons für alle Funktionen**. Drück **Fertig**.
+1. Öffne [Ein- / Ausgänge](tab:io). Universum 1 sendet schon **Art-Net an 127.0.0.1**. Das erreicht HNode oder jeden anderen Art-Net-Empfänger auf demselben PC. Für Lampen im Netzwerk siehe [Universen, Ein- und Ausgänge](#Universen, Ein- und Ausgänge).
+2. Öffne [Fixtures](tab:fixtures) und drück **+ Fixture hinzufügen**. Wähle links ein Fixture, dann Modus, Anzahl und Startadresse, und drück **Hinzufügen**.
+3. Öffne [Funktionen](tab:functions) und drück **+ Szene**, oder nimm einen fertigen Effekt aus der [Effekt-Galerie](#Effekt-Galerie). Hake die Fixtures an, die dazugehören, stell die Werte ein und drück **▶ Testen**, um es an den Lampen zu sehen.
+4. Öffne [Virtual Console](tab:console), drück **Bearbeiten** und dann **Buttons für alle Funktionen**. Drück **Fertig**.
 5. Klick die Buttons, um deine Show zu spielen. Speichern mit **Strg+S**.
+6. Um ein ganzes Set vorher zu planen, leg es auf der [Show-Zeitleiste](#Show-Zeitleiste) an.
 
 ## Das Fenster
 
@@ -20,7 +25,7 @@ Die oberste Zeile enthält die zwei Menüs und die Arbeitsbereiche.
 
 - **File** (Datei) hat Neue Show, Öffnen, die zuletzt geöffneten Shows, Speichern, Speichern unter, den Import von QLC+-Shows, Einstellungen und Beenden.
 - **Help** (Hilfe) öffnet dieses Handbuch und das Fenster Über.
-- Die Tabs **Fixtures**, **Funktionen**, **Virtual Console**, **Simple Desk**, **Ein- / Ausgänge** und **Monitor** sind die Arbeitsbereiche. Fahr mit der Maus über einen Tab, um zu sehen, wofür er ist.
+- Die Tabs **Fixtures**, **Funktionen**, **Virtual Console**, **Simple Desk**, **Ein- / Ausgänge**, **Monitor** und **Show** sind die Arbeitsbereiche. Fahr mit der Maus über einen Tab, um zu sehen, wofür er ist.
 
 Wenn eine neue Version da ist, erscheint über den Menüs eine lila Leiste. **Jetzt aktualisieren** installiert sie, **Was ist neu** zeigt die Release-Notizen, das X blendet die Leiste bis später aus (ein kleiner oranger Knopf oben rechts holt sie zurück).
 
@@ -62,6 +67,19 @@ Ein Universum sind 512 DMX-Kanäle. Eine neue Show hat vier. Unter **Ein- / Ausg
 
 Jedes Universum kann **mehrere Ausgänge gleichzeitig** haben, zum Beispiel Art-Net an HNode und sACN an einen Node auf der Bühne. Hinzufügen mit den Knöpfen unter den Ausgängen, an- und ausschalten mit dem Schalter, entfernen mit dem X. Die Liste links zeigt in Worten, wohin jedes Universum sendet.
 
+
+### Übersicht aller Anschlüsse
+
+**Übersicht** ganz oben in der Universenliste zeigt alles auf einmal, wie die Ein-/Ausgabe-Seite von QLC+:
+
+- Eine Tabelle mit jedem Universum, seinen Fixtures, wohin es sendet, worauf es hört und wie viele seiner 512 Kanäle über null sind. Ein grüner Punkt heißt, der Ausgang ist an, ein blauer Punkt, dass gerade Daten reinkommen. Klick eine Zeile an, um das Universum zu ändern.
+- **Netzwerkadapter** listet die Adapter dieses PCs und welche Universen auf welchem senden oder hören.
+- **MIDI-Geräte** listet die eingesteckten MIDI-Ein- und Ausgänge und wofür sie benutzt werden: als Controller oder als Ein- oder Ausgang eines Universums. **Aktualisieren** sucht nochmal, nachdem du etwas eingesteckt hast.
+- **Loopback-Leitungen** zeigt, welches Universum auf eine Leitung schreibt und welches sie liest.
+- **Echte Controller** zeigt auf einen Blick, ob MIDI-Controller, OSC-Steuerung und DMX-Eingänge bereit sind. **Controller-Einstellungen** öffnet die Seite, auf der du Controller einschaltest.
+
+![Die Übersicht unter Ein- / Ausgänge](img:io)
+
 ### Art-Net
 
 Art-Net ist der verbreitetste Weg, DMX über ein Netzwerk zu schicken.
@@ -94,9 +112,19 @@ OSC sendet jeden geänderten Kanal als Wert von 0,0 bis 1,0, zum Beispiel an Tou
 
 Ein Loopback-Ausgang kopiert ein Universum auf eine nummerierte Loopback-Leitung. Ein anderes Universum kann diese Leitung als Eingang nutzen. So lässt sich ein Universum im Programm in ein anderes leiten.
 
+### MIDI
+
+Ein Universum kann auch MIDI senden und empfangen, genauso wie das MIDI-Plugin von QLC+. Wähle das **MIDI-Gerät** und den **MIDI-Kanal** (1 bis 16):
+
+- DMX-Kanäle 1 bis 128 sind Control Changes 0 bis 127.
+- DMX-Kanäle 129 bis 256 sind Noten 0 bis 127.
+- MIDI-Werte 0 bis 127 werden zu DMX-Werten 0 bis 255, und umgekehrt.
+
+Als **Ausgang** steuert das Motorfader, LED-Controller oder ein anderes Programm über MIDI; es werden nur geänderte Kanäle gesendet. Als **Eingang** kann eine Faderbox oder ein Lichtpult mit MIDI ein Universum direkt spielen. Unter Windows kann nur ein Programm, und nur eine Stelle in diesem Programm, ein MIDI-Gerät öffnen. Nutz ein Gerät entweder hier oder als Controller unter [Controller (MIDI)](#Controller (MIDI)), nicht an beiden Stellen.
+
 ### Eingänge und Durchreichen
 
-Jedes Universum kann einen Eingang haben: Art-Net, sACN, OSC oder Loopback. Wähle Typ, Adapter, Port und die Universumsnummer, auf die gehört wird. Mit **Durchreichen** werden die empfangenen Werte ins Universum gemischt; pro Kanal gewinnt der höhere Wert. Der Text unter dem Eingang zeigt, ob Daten ankommen. Eingangskanäle können auch Widgets der Konsole steuern (siehe Externe Steuerung).
+Jedes Universum kann einen Eingang haben: Art-Net, sACN, OSC, MIDI oder Loopback. Wähle Typ, Adapter, Port und die Universumsnummer, auf die gehört wird. Mit **Durchreichen** werden die empfangenen Werte ins Universum gemischt; pro Kanal gewinnt der höhere Wert. Der Text unter dem Eingang zeigt, ob Daten ankommen. Eingangskanäle können auch Widgets der Konsole steuern (siehe Externe Steuerung).
 
 ## Fixtures
 
@@ -114,10 +142,38 @@ Mehrere Fixtures bekommen Nummern hinter dem Namen, zum Beispiel Par 1, Par 2.
 
 - **Generische** Fixtures: Dimmer, RGB, RGBW, RGBA, RGBWAUV, Moving Head Spot und Wash, Strobo, Nebelmaschine, Laser und allgemeine Geräte mit 2 bis 32 Kanälen.
 - **VRSL** Moving Head und Static Light für VRChat-Welten.
-- **Eigenes** markiert deine eigenen Fixtures. Hinzufügen mit **Bibliothek > Fixture-Datei importieren (.qxf)**, oder `.qxf`-Dateien in den Fixture-Ordner legen (**Fixture-Ordner öffnen** im Fenster Fixtures hinzufügen oder im Menü Bibliothek) und **Neu laden** drücken.
+- **Eigenes** markiert deine eigenen Fixtures. Hinzufügen mit **Bibliothek > Fixture-Datei importieren**, oder `.nmdxf`- oder `.qxf`-Dateien in den Fixture-Ordner legen (**Fixture-Ordner öffnen** im Fenster Fixtures hinzufügen oder im Menü Bibliothek) und **Neu laden** drücken. Siehe [Fixture-Dateien (.nmdxf)](#Fixture-Dateien (.nmdxf)).
 - **QLC+** markiert Fixtures aus der QLC+-Bibliothek auf diesem PC. Ist QLC+ installiert, werden seine Bibliothek und deine eigenen QLC+-Fixtures beim Start gefunden. **Bibliothek > QLC+-Fixtures neu suchen** sucht nochmal, zum Beispiel nachdem du in QLC+ ein neues Fixture angelegt hast.
 
 Alle Gruppen sind zuerst zugeklappt, damit die Liste kurz bleibt; ein Klick klappt eine Gruppe auf. Beim Suchen ist jede Gruppe mit Treffer offen. Ein Klick auf den **Stern** vor einem Fixture legt es in die **Favoriten**, die immer die erste Gruppe sind. Dasselbe Fixture steht nie doppelt in der Liste, auch wenn es eingebaut ist und zusätzlich in deiner QLC+-Bibliothek liegt.
+
+### Fixture-Dateien (.nmdxf)
+
+Nyrex Magic DMX hat ein eigenes Fixture-Format, `.nmdxf`. Es ist einfacher JSON-Text, lässt sich also in jedem Texteditor lesen und ändern, mit Freunden teilen oder auf GitHub ablegen. Eine Datei enthält Hersteller, Modell und jeden Modus mit seinen Kanälen, jeder mit Name, Typ und optionalen Bereichen:
+
+```
+{
+  "format": "nyrex-magic-dmx-fixture",
+  "format_version": 1,
+  "manufacturer": "Generic",
+  "model": "RGBW Par",
+  "modes": [
+    { "name": "5 channel", "channels": [
+      { "name": "Dimmer", "kind": "Dimmer" },
+      { "name": "Red", "kind": "Red" },
+      { "name": "Green", "kind": "Green" },
+      { "name": "Blue", "kind": "Blue" },
+      { "name": "White", "kind": "White" }
+    ] }
+  ]
+}
+```
+
+- **In meine Bibliothek speichern** im Fixture-Editor legt ein Fixture als `.nmdxf` in deinen Fixture-Ordner, so taucht es beim nächsten Mal unter Eigenes auf.
+- **Als Datei speichern (.nmdxf)** schreibt es an einen beliebigen Ort, zum Beispiel um es jemandem zu schicken.
+- **Fixture-Datei importieren** liest `.nmdxf`- und QLC+-`.qxf`-Dateien. Ein Doppelklick auf eine `.nmdxf`-Datei in Windows fügt sie auch zu deiner Bibliothek hinzu.
+
+Die Kanaltypen sind die, die unter [Kanal-Icons](#Kanal-Icons) aufgelistet sind.
 
 ### Fixtures bearbeiten und Kanaltypen
 
@@ -166,11 +222,13 @@ Mit **Zeit in Beats** zählen Fade und Halten in Beats des globalen BPM, der Cha
 
 ### Effekte
 
-Effekte erzeugen Werte live. Wähle den Effekttyp, dann die Fixtures, in der Reihenfolge, in der der Effekt über sie laufen soll. Es gibt 44 Effekttypen:
+Effekte erzeugen Werte live. Wähle den Effekttyp, dann die Fixtures, in der Reihenfolge, in der der Effekt über sie laufen soll. Am schnellsten geht es mit der [Effekt-Galerie](#Effekt-Galerie). Es gibt 55 Effekttypen:
 
-- **Helligkeit**: Pulsieren, Sägezahn, Rampe runter, Blinken, Stroboskop, Lauflicht, Lauflicht hin und her, Flackern, Funkeln, Feuer, Blitze, Atmen, Herzschlag, Zufalls-Strobo.
-- **Farbe**: Regenbogen, Farbübergang, Farb-Lauflicht, Polizei, Farb-Strobo, Zufallsfarben, zwei Farben im Wechsel, Farb-Funkeln.
-- **Bewegung**: Kreis, Acht, Linie waagerecht und senkrecht, Quadrat, Raute, Fächer, Zufallsbewegung, Ballyhoo, Tilt-Welle, Pan-Schwenk, Tilt-Schwenk, Spirale, Kreuz, Pendel, Blume, Dreieck, Stern, Lissajous-Schleife, Schere, Tilt-Fächer, Hüpfen.
+- **Helligkeit**: Pulsieren, Sägezahn, Rampe runter, Blinken, Stroboskop, Lauflicht, Lauflicht hin und her, Flackern, Funkeln, Feuer, Blitze, Atmen, Herzschlag, Zufalls-Strobo, Scanner, Strobo-Salve, Build-up, von der Mitte, gerade / ungerade.
+- **Farbe**: Regenbogen, Farbübergang, Farb-Lauflicht, Polizei, Farb-Strobo, Zufallsfarben, zwei Farben im Wechsel, Farb-Funkeln, Verlaufs-Welle, Regenbogen-Strobo, Farbe von der Mitte.
+- **Bewegung**: Kreis, Acht, Linie waagerecht und senkrecht, Quadrat, Raute, Fächer, Zufallsbewegung, Ballyhoo, Tilt-Welle, Pan-Schwenk, Tilt-Schwenk, Spirale, Kreuz, Pendel, Blume, Dreieck, Stern, Lissajous-Schleife, Schere, Tilt-Fächer, Hüpfen, Chaos, Kreis-Fächer, Schaukel.
+
+![Der Effekt-Editor](img:effect)
 
 Der Editor ist von oben nach unten aufgebaut:
 
@@ -183,9 +241,13 @@ Der Editor ist von oben nach unten aufgebaut:
 
 **Licht automatisch an** ist standardmäßig an. Solange der Effekt läuft, dreht es den Dimmer auf, bei Moving Heads auch Weiß, solange nichts anderes Helligkeit oder Farbe steuert. So fährt ein Movement nie im Dunkeln, und ein Lauflicht auf RGB-Lampen ist sichtbar, ohne vorher eine Farbe zu setzen. Sobald eine Szene, ein Preset oder Effekt Helligkeit oder Farbe setzt, gilt diese.
 
-### Effekt-Vorlagen
+### Effekt-Galerie
 
-**Effekt-Vorlagen** unter den Knöpfen für neue Funktionen enthält über 30 fertige Effekte: Movements wie Ballyhoo, Publikums-Schwenk, Kreuzende Strahlen, Auffächern oder Hüpfen im Takt, Farbeffekte wie Regenbogen-Welle, Polizei oder Ozean und Helligkeitseffekte wie Lauflicht im Takt, Zufalls-Strobo oder Herzschlag. Ein Klick legt den Effekt an, alle passenden Fixtures deiner Show sind schon angehakt: Moving Heads bei Movements, RGB-Fixtures bei Farben. Danach lässt er sich wie jeder andere Effekt ändern.
+**Effekt-Galerie** unter den Knöpfen für neue Funktionen zeigt über 45 fertige Effekte als Karten, jede mit bewegter Vorschau, damit du siehst, was ein Effekt macht, bevor du ihn nimmst. Die Reiter oben filtern nach **Bewegung**, **Farbe** und **Licht und Strobo**. Fahr mit der Maus über eine Karte für eine kurze Beschreibung; die Zeile unter dem Namen sagt, wie viele Lampen deiner Show passen.
+
+Dabei sind große Movements wie Ballyhoo, Chaos, Kreis-Fächer, Schaukel oder Kreuzende Strahlen, Farbeffekte wie die Pink / Blau-Welle oder der Regenbogen-Strobo und Helligkeitseffekte wie Scanner, Strobo-Salve, Von der Mitte und der Build-up über 16 Beats, der bis zum Drop immer schneller wird. Ein Klick legt den Effekt an, alle passenden Lampen deiner Show sind schon gewählt: Moving Heads bei Movements, RGB-Fixtures bei Farben. Danach lässt er sich wie jeder andere Effekt ändern. Dieselben Effekte stehen auch in der Bibliothek der [Show-Zeitleiste](#Show-Zeitleiste).
+
+![Die Effekt-Galerie](img:gallery)
 
 ### Collections
 
@@ -270,7 +332,7 @@ Mit **Controller-Knöpfe leuchten lassen** leuchten bei Controllern mit LEDs die
 
 Das Simple Desk zeigt für jeden der 512 Kanäle des gewählten Universums einen Fader. Seitlich scrollen mit der Scrollleiste unten, oder springen mit **Zu Kanal** und den Bereichsknöpfen.
 
-Jedes Fixture hat einen Rahmen um seine Fader mit Name und Kanalbereich oben, und ein heller Strich markiert, wo das Fixture endet. Jeder Fader zeigt Kanalnummer, Kanalname und eine farbige Linie für den Typ.
+Jedes Fixture hat einen Rahmen um seine Fader mit Name und Kanalbereich oben, und ein heller Strich markiert, wo das Fixture endet. Jeder Fader zeigt Kanalnummer, ein Icon für den Kanaltyp, Kanalname und eine farbige Linie für den Typ.
 
 - Fader ziehen, oder das **Mausrad** darüber nutzen (Shift für 10er-Schritte).
 - **Rechtsklick** auf einen Fader für voll, halb, null oder freigeben.
@@ -281,11 +343,49 @@ Jedes Fixture hat einen Rahmen um seine Fader mit Name und Kanalbereich oben, un
 
 Ein Kanal, den du am Desk angefasst hast, **überschreibt die ganze Show** und ist orange markiert; der Zähler in der Leiste zeigt, wie viele gehalten werden. **Universum freigeben** und **Alle Universen freigeben** geben sie zurück. Die graue Füllung im Fader zeigt, was wirklich rausgeht.
 
+![Das Simple Desk mit seinen Kanal-Icons](img:desk)
+
+### Kanal-Icons
+
+Jeder Kanaltyp hat am Simple Desk sein eigenes kleines Icon. Der Typ kommt aus der Fixture-Definition und lässt sich im Fixture-Editor ändern (siehe [Fixtures bearbeiten und Kanaltypen](#Fixtures bearbeiten und Kanaltypen)).
+
+[[icons]]
+
+Farbkanäle zeigen einen Punkt in ihrer Farbe. Dimmer ist ein halb gefüllter Kreis, Pan und Tilt sind Pfeile in ihre Richtung, und die Fein-Kanäle von Pan und Tilt haben kleine Striche am Pfeil. Shutter oder Strobo ist ein Blitz, Geschwindigkeit ein Doppelpfeil, Gobo eine Scheibe mit Löchern, Prisma ein Dreieck, Beam oder Zoom ein Lichtkegel, und ein Zahnrad markiert Wartungskanäle wie Lampe an oder Reset.
+
 ## Monitor
 
 - **Kanäle** zeigt alle 512 Werte eines Universums als Raster. Die Legende oben erklärt Farben und Kürzel (DIM, R, G, B, PAN, TILT, STRB und so weiter), ein heller Strich markiert, wo ein Fixture beginnt, und benachbarte Fixtures haben unterschiedliche Töne. Mit der Maus über einem Feld siehst du Fixture, Kategorie und Kanal.
 - **Fixtures** zeigt jedes Fixture als Karte mit aktueller Farbe und Helligkeit, sortiert in Kategorien: Moving Heads, Farbe / LED, Dimmer, Strobos, Effekte und Sonstige.
 - **Liste** zeigt jedes Fixture in einer Zeile mit allen Kanälen und Werten, genauso sortiert.
+
+## Show-Zeitleiste
+
+Der Tab [Show](tab:show) plant ein ganzes Set im Voraus, auf einer Zeitleiste wie in einem Videoschnittprogramm. Szenen, Effekte, Movements und Farben werden zu Clips auf Spuren, und die Show spielt sie im richtigen Moment ab, eine Stunde lang, zwei oder drei.
+
+![Eine Show mit drei Spuren](img:show)
+
+### Eine Show bauen
+
+1. Drück **+ Neue Show**. Gib ihr neben der Liste einen Namen und wähl die **Länge**; **1 h**, **2 h** und **3 h** setzen sie mit einem Klick. Die Show wächst auch von selbst, wenn du einen Clip hinter das Ende legst.
+2. Die **Bibliothek** links enthält alles, was du platzieren kannst: Farben, deine Effekte, Szenen und Chaser und die Effekt-Vorlagen. Such mit dem Feld oben.
+3. Zieh einen Eintrag auf eine Spur, oder doppelklick ihn, um ihn am Abspielkopf auf der gewählten Spur einzufügen. Eine Farbe oder Vorlage legt die passende Szene oder den Effekt mit allen passenden Lampen für dich an.
+4. **+ Spur** fügt eine Spur hinzu. Spuren laufen gleichzeitig, so kann eine Farben halten, eine Movements und eine Strobos. **M** schaltet eine Spur stumm, X entfernt sie.
+
+### Clips, Blenden und Farben
+
+- Zieh einen Clip, um ihn zu verschieben, zieh seine linke oder rechte Kante, um ihn kürzer oder länger zu machen. Mit **Einrasten** rasten Clips am Anfang, am Abspielkopf und an den Kanten anderer Clips ein.
+- Klick einen Clip an, um ihn unter der Zeitleiste zu bearbeiten: Funktion, Start, Länge, **Einblenden** und **Ausblenden**. Die Schrägen an den Enden eines Clips zeigen die Blenden.
+- Ein Farb-Clip hat eine eigene Palette und ein Feld **Eigene Farbe**. Darunter wählst du, welche Lampen die Farbe bekommen.
+- Doppelklick auf einen Clip öffnet seine Funktion im Tab Funktionen.
+- **Entf** entfernt den gewählten Clip, **Strg+D** dupliziert ihn, **Esc** hebt die Auswahl auf.
+
+### Eine Show abspielen
+
+- **Leertaste** spielt und pausiert, **Pos1** springt zum Anfang, das Quadrat stoppt. Die blaue Zeitanzeige zeigt, wo du bist.
+- Klick oder zieh auf dem Zeitlineal, um an eine Stelle zu springen; die Show spielt von dort, Effekte laufen in der richtigen Phase weiter.
+- Das Mausrad scrollt durch die Zeit, **Strg+Mausrad** zoomt an der Maus, **Shift+Mausrad** scrollt die Spuren, und mit der rechten Maustaste ziehst du die Ansicht. **Ganze Show** passt alles auf den Bildschirm.
+- Eine laufende Show arbeitet mit der Konsole zusammen. Wenn du auf der Konsole etwas startest, übernimmt es diese Lampen; **ALLES STOPP** stoppt auch die Show.
 
 ## Wie die Ausgabe gemischt wird
 
@@ -311,7 +411,8 @@ Für jeden Kanal berechnet das Programm etwa 44-mal pro Sekunde einen Wert:
 - **Strg+R**: alle Simple-Desk-Kanäle freigeben
 - **Bild hoch / Bild runter**: vorherige oder nächste Konsolen-Seite, **Strg+1 … Strg+5**: Konsolen-Seite 1 bis 5
 - **Strg+E**: Konsole Bearbeiten an oder aus
-- **F2 … F7**: Fixtures, Funktionen, Virtual Console, Simple Desk, Ein- / Ausgänge, Monitor
+- **F2 … F8**: Fixtures, Funktionen, Virtual Console, Simple Desk, Ein- / Ausgänge, Monitor, Show
+- Im Tab Show: **Leertaste** abspielen und pausieren, **Pos1** zurück zum Anfang, **Entf** Clip entfernen, **Strg+D** Clip duplizieren
 - **F11**: Vollbild
 
 Diese Show-Hotkeys lassen sich unter Einstellungen > Hotkeys ändern. Shows aus älteren Versionen starten mit weniger Hotkeys; **Standard-Hotkeys hinzufügen** ergänzt die fehlenden, ohne schon belegte Tasten anzufassen. Hotkeys sind pausiert, während du in ein Textfeld tippst oder ein Fenster wie dieses offen ist.
@@ -320,7 +421,7 @@ Diese Show-Hotkeys lassen sich unter Einstellungen > Hotkeys ändern. Shows aus 
 
 **File > QLC+-Workspace importieren (.qxw)** wandelt eine QLC+-Show um:
 
-- Universen mit Art-Net-, E1.31-, OSC- und Loopback-Aus- und -Eingängen, mit IP-Adressen und Universumsnummern
+- Universen mit Art-Net-, E1.31-, OSC-, MIDI- und Loopback-Aus- und -Eingängen, mit IP-Adressen und Universumsnummern (MIDI ist erst aus, bis du das Gerät wählst)
 - Fixtures, mit ihrer echten Kanalbelegung, wenn die Fixture-Definition auf diesem PC gefunden wird
 - Szenen, Chaser, Sequenzen, EFX (als Bewegungseffekte), RGB-Matrizen (als passendster Farbeffekt) und Collections
 - die Virtual Console: Buttons mit Tasten und Farben, Fader, Cue-Listen, XY-Pads und Rahmentitel
@@ -389,4 +490,6 @@ Englisch ist Standard. Deutsch ist eingebaut; umschalten unter Einstellungen > A
 - **Ein Hotkey tut nichts**: offene Fenster schließen und ins Programm klicken; während du tippst, sind Hotkeys pausiert.
 - **An einem echten Node kommt nichts an**: den richtigen Netzwerkadapter wählen und die IP des Nodes oder die Broadcast-Adresse nehmen.
 - **Ein MIDI-Controller tut nichts**: Einstellungen > Controller prüfen. Er muss eingeschaltet sein und einen grünen Punkt zeigen, und Letzte Nachricht muss sich ändern, wenn du ein Pad drückst. Dann das Pad an ein Widget anlernen.
+- **Ein MIDI-Universum tut nichts**: Gerät und MIDI-Kanal unter Ein- / Ausgänge wählen, und darauf achten, dass dasselbe Gerät nicht auch unter Einstellungen > Controller eingeschaltet ist.
+- **Die Show-Zeitleiste bleibt dunkel**: prüfen, dass die Spur nicht stummgeschaltet ist (M) und die Clips Lampen haben; der Abspielkopf muss über einem Clip stehen.
 - **Beim erneuten Starten passiert nichts**: das Programm ist schon offen; das offene Fenster kommt nach vorne.

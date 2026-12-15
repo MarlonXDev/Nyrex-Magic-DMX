@@ -11,6 +11,7 @@ pub struct State {
     pub selected: Option<u32>,
     filter: String,
     confirm_delete: Option<u32>,
+    gallery: Option<u8>,
 }
 
 fn new_function(app: &mut App, ft: FunctionType) {
@@ -31,7 +32,128 @@ fn new_function(app: &mut App, ft: FunctionType) {
     app.touch();
 }
 
+fn mini_preview(p: &egui::Painter, rect: Rect, e: &EffectParams, phase: f64) {
+    p.rect_filled(rect, theme::R, Color32::from_rgb(8, 8, 10));
+    let n = 8;
+    if e.kind.group() == EffectGroup::Movement {
+        let area = rect.shrink(8.0);
+        for i in 0..n {
+            let mut trail = Vec::new();
+            for k in 0..24 {
+                let s = effects::sample(e, phase - k as f64 * 0.012, i, n);
+                trail
+                    .push(Pos2::new(area.left() + s.pan.unwrap_or(0.5) * area.width(), area.top() + s.tilt.unwrap_or(0.5) * area.height()));
+            }
+            let c = theme::ACCENT().lerp_to_gamma(theme::BLUE, i as f32 / n as f32);
+            p.add(egui::Shape::line(trail.clone(), Stroke::new(1.0_f32, c.gamma_multiply(0.35))));
+            p.circle_filled(trail[0], 3.0, c);
+        }
+    } else {
+        let gap = 4.0;
+        let w = (rect.width() - 16.0 - gap * (n as f32 - 1.0)) / n as f32;
+        for i in 0..n {
+            let s = effects::sample(e, phase, i, n);
+            let base = s.rgb.unwrap_or([e.color_a[0] as f32 / 255.0, e.color_a[1] as f32 / 255.0, e.color_a[2] as f32 / 255.0]);
+            let k = s.intensity.unwrap_or(1.0);
+            let c = Color32::from_rgb((base[0] * k * 255.0) as u8, (base[1] * k * 255.0) as u8, (base[2] * k * 255.0) as u8);
+            let r = Rect::from_min_size(
+                Pos2::new(rect.left() + 8.0 + i as f32 * (w + gap), rect.top() + 10.0),
+                Vec2::new(w, rect.height() - 20.0),
+            );
+            p.rect_filled(r, CornerRadius::same(1), c);
+        }
+    }
+}
+
+fn gallery(app: &mut App, ctx: &egui::Context) {
+    let Some(filter) = app.fns.gallery else { return };
+    let screen = ctx.screen_rect().size();
+    let mut pick = None;
+    let mut close = false;
+    let mut f = filter;
+    let r = egui::Modal::new(egui::Id::new("fx_gallery")).show(ctx, |ui| {
+        ui.set_width((screen.x - 120.0).clamp(600.0, 1180.0));
+        ui.horizontal(|ui| {
+            ui.heading(t("fn.gallery"));
+            ui.add_space(12.0);
+            for (v, key) in [(0u8, "fn.gallery_all"), (1, "fn.gallery_move"), (2, "fn.gallery_color"), (3, "fn.gallery_light")] {
+                ui.selectable_value(&mut f, v, t(key));
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if theme::close_x(ui, "gal_x").clicked() {
+                    close = true;
+                }
+            });
+        });
+        ui.label(RichText::new(t("fn.gallery_hint")).color(theme::DIM()).size(12.0));
+        ui.add_space(6.0);
+        let time = ui.input(|i| i.time);
+        let bpm = app.engine.with(|s| s.bpm) as f64;
+        let h = (screen.y - 220.0).max(300.0);
+        egui::ScrollArea::vertical().max_height(h).min_scrolled_height(h).auto_shrink([false, false]).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
+                for (i, tp) in crate::templates::TEMPLATES.iter().enumerate() {
+                    let g = tp.kind.group();
+                    let show = match f {
+                        1 => g == EffectGroup::Movement,
+                        2 => g == EffectGroup::Color,
+                        3 => g == EffectGroup::Intensity,
+                        _ => true,
+                    };
+                    if !show {
+                        continue;
+                    }
+                    let e = crate::templates::params(tp, &app.project);
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(176.0, 128.0), Sense::click());
+                    let p = ui.painter_at(rect);
+                    p.rect_filled(rect, theme::R, if resp.hovered() { theme::CARD_HI() } else { theme::CARD() });
+                    p.rect_stroke(
+                        rect,
+                        theme::R,
+                        Stroke::new(1.0_f32, if resp.hovered() { theme::ACCENT() } else { theme::LINE() }),
+                        egui::StrokeKind::Inside,
+                    );
+                    let phase = if e.bpm_sync { time * bpm / 60.0 / e.beats.max(0.0625) as f64 } else { time * e.speed as f64 };
+                    mini_preview(&p, Rect::from_min_size(rect.min + Vec2::new(6.0, 6.0), Vec2::new(rect.width() - 12.0, 84.0)), &e, phase);
+                    p.text(
+                        rect.left_bottom() + Vec2::new(8.0, -22.0),
+                        Align2::LEFT_CENTER,
+                        t(tp.key),
+                        FontId::proportional(12.5),
+                        theme::STRONG(),
+                    );
+                    let n = e.fixtures.len();
+                    p.text(
+                        rect.left_bottom() + Vec2::new(8.0, -8.0),
+                        Align2::LEFT_CENTER,
+                        tf("fn.gallery_lights", &[("n", n.to_string())]),
+                        FontId::proportional(10.5),
+                        if n == 0 { theme::YELLOW } else { theme::DIM() },
+                    );
+                    if resp.on_hover_text(t(&format!("{}.desc", tp.kind.key()))).clicked() {
+                        pick = Some(i);
+                    }
+                }
+            });
+        });
+        ui.ctx().request_repaint();
+    });
+    app.fns.gallery = Some(f);
+    if let Some(i) = pick {
+        let tp = &crate::templates::TEMPLATES[i];
+        let id = crate::templates::add_effect(&mut app.project, tp, t(tp.key));
+        app.fns.selected = Some(id);
+        app.touch();
+        close = true;
+    }
+    if close || r.should_close() {
+        app.fns.gallery = None;
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    gallery(app, ui.ctx());
     let running: HashSet<u32> = app.engine.with(|s| s.running().into_iter().filter(|r| !r.releasing).map(|r| r.fid).collect());
     egui::SidePanel::left("fn_list")
         .resizable(true)
@@ -59,38 +181,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
             let r = ui.add_sized([278.0, 24.0], egui::Button::new(t("fn.templates")));
             let r = theme::tip(r, &t("fn.templates"), &t("fn.templates_tip"));
-            let pid = ui.make_persistent_id("fx_templates");
             if r.clicked() {
-                ui.memory_mut(|m| m.toggle_popup(pid));
-            }
-            let mut pick: Option<usize> = None;
-            egui::popup::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-                ui.set_min_width(560.0);
-                ui.columns(3, |cols| {
-                    for (col, (g, key)) in [
-                        (EffectGroup::Movement, "fx.group_move"),
-                        (EffectGroup::Color, "fx.group_color"),
-                        (EffectGroup::Intensity, "fx.group_intensity"),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        let ui = &mut cols[col];
-                        ui.label(RichText::new(t(key).to_uppercase()).size(10.5).color(theme::DIM()).strong());
-                        ui.add_space(2.0);
-                        for (i, tp) in crate::templates::TEMPLATES.iter().enumerate().filter(|(_, tp)| tp.kind.group() == g) {
-                            if theme::menu_row(ui, &t(tp.key), 0.0).on_hover_text(t(&format!("{}.desc", tp.kind.key()))).clicked() {
-                                pick = Some(i);
-                            }
-                        }
-                    }
-                });
-            });
-            if let Some(i) = pick {
-                let tp = &crate::templates::TEMPLATES[i];
-                let id = crate::templates::add_effect(&mut app.project, tp, t(tp.key));
-                app.fns.selected = Some(id);
-                app.touch();
+                app.fns.gallery = Some(0);
             }
             ui.add_space(6.0);
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
@@ -659,10 +751,20 @@ fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
                 ui.label(RichText::new(t("fx.big")).size(12.0).color(theme::DIM()));
             });
         }
-        EffectGroup::Color if !matches!(e.kind, EffectKind::Rainbow | EffectKind::Police | EffectKind::RandomColor) => {
+        EffectGroup::Color
+            if !matches!(e.kind, EffectKind::Rainbow | EffectKind::Police | EffectKind::RandomColor | EffectKind::RainbowStrobe) =>
+        {
             row(ui, &t("fx.colors"), |ui| {
                 egui::color_picker::color_edit_button_srgb(ui, &mut e.color_a);
-                if matches!(e.kind, EffectKind::ColorFade | EffectKind::ColorChase | EffectKind::Alternate | EffectKind::ColorSparkle) {
+                if matches!(
+                    e.kind,
+                    EffectKind::ColorFade
+                        | EffectKind::ColorChase
+                        | EffectKind::Alternate
+                        | EffectKind::ColorSparkle
+                        | EffectKind::GradientWave
+                        | EffectKind::ColorBounce
+                ) {
                     egui::color_picker::color_edit_button_srgb(ui, &mut e.color_b);
                 }
             });
