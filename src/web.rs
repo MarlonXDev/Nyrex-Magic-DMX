@@ -282,6 +282,16 @@ impl Drop for Server {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        let wake = std::net::SocketAddr::from(([127, 0, 0, 1], self.port));
+        for _ in 0..3 {
+            if let Ok(s) = std::net::TcpStream::connect_timeout(&wake, Duration::from_millis(250)) {
+                let _ = s.shutdown(std::net::Shutdown::Both);
+            }
+            std::thread::sleep(Duration::from_millis(30));
+            if std::net::TcpListener::bind(("0.0.0.0", self.port)).is_ok() {
+                break;
+            }
+        }
     }
 }
 
@@ -397,13 +407,7 @@ mod tests {
         let port = 18789;
         for _ in 0..3 {
             let srv = Server::start(port, "1".into(), || {});
-            let srv = match srv {
-                Ok(s) => s,
-                Err(_) => {
-                    std::thread::sleep(Duration::from_millis(1500));
-                    Server::start(port, "1".into(), || {}).expect("port free again after retry")
-                }
-            };
+            let srv = srv.expect("port must be free right after the previous server was dropped");
             assert_eq!(get(port, "/api/state", Some("1")).0, 200);
             drop(srv);
         }
