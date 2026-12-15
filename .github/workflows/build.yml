@@ -104,10 +104,6 @@ jobs:
           {
             section CHANGELOG.md
             echo
-            echo "**Deutsch**"
-            echo
-            section CHANGELOG.de.md
-            echo
             echo "Download \`NyrexMagicDMX-Setup-$VERSION.exe\` and run it. Installed versions update themselves on the next start."
           } > notes.md
           cat notes.md

@@ -25,6 +25,8 @@ SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 WizardStyle=modern
+ShowLanguageDialog=no
+LanguageDetectionMethod=none
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=yes
@@ -37,11 +39,16 @@ VersionInfoProductName={#AppName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+
+[Messages]
+LicenseLabel3=Please read the following License Agreement. Scroll down to the end of the text to be able to accept it.
+LicenseAccepted=I &accept the agreement
+LicenseNotAccepted=I &do not accept the agreement
 
 [CustomMessages]
-english.AssocTask=Open .nmdx show files with {#AppName}
-german.AssocTask=.nmdx-Showdateien mit {#AppName} öffnen
+AssocTask=Open .nmdx show files with {#AppName}
+LicenseScrollHint=Scroll to the end of the license to continue.
+LicenseReadHint=You have read the whole license.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -66,3 +73,94 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Val
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall
+
+[Code]
+type
+  TScrollInfo = record
+    cbSize: UINT;
+    fMask: UINT;
+    nMin: Integer;
+    nMax: Integer;
+    nPage: UINT;
+    nPos: Integer;
+    nTrackPos: Integer;
+  end;
+
+const
+  SB_VERT = 1;
+  SIF_ALL = 23;
+
+function GetScrollInfo(hWnd: HWND; BarFlag: Integer; var ScrollInfo: TScrollInfo): BOOL;
+  external 'GetScrollInfo@user32.dll stdcall';
+function SetTimer(hWnd: HWND; nIDEvent, uElapse: UINT; lpTimerFunc: LongWord): UINT;
+  external 'SetTimer@user32.dll stdcall';
+function KillTimer(hWnd: HWND; uIDEvent: UINT): BOOL;
+  external 'KillTimer@user32.dll stdcall';
+
+var
+  LicenseRead: Boolean;
+  ScrollTimer: UINT;
+  ScrollHint: TNewStaticText;
+
+function LicenseAtEnd: Boolean;
+var
+  Info: TScrollInfo;
+begin
+  Info.cbSize := SizeOf(Info);
+  Info.fMask := SIF_ALL;
+  if GetScrollInfo(WizardForm.LicenseMemo.Handle, SB_VERT, Info) and (Info.nMax > Integer(Info.nPage)) then
+    Result := Info.nPos + Integer(Info.nPage) >= Info.nMax
+  else
+    Result := True;
+end;
+
+procedure UpdateLicenseState;
+begin
+  WizardForm.LicenseAcceptedRadio.Enabled := LicenseRead;
+  if not LicenseRead then
+    WizardForm.LicenseAcceptedRadio.Checked := False;
+  if LicenseRead then
+    ScrollHint.Caption := CustomMessage('LicenseReadHint')
+  else
+    ScrollHint.Caption := CustomMessage('LicenseScrollHint');
+end;
+
+procedure CheckLicenseScroll(Wnd: HWND; Msg: UINT; IDEvent: UINT; Time: DWORD);
+begin
+  if (not LicenseRead) and LicenseAtEnd then
+  begin
+    LicenseRead := True;
+    UpdateLicenseState;
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  ScrollHint := TNewStaticText.Create(WizardForm);
+  ScrollHint.Parent := WizardForm.LicensePage;
+  ScrollHint.Left := WizardForm.LicenseNotAcceptedRadio.Left;
+  ScrollHint.Top := WizardForm.LicenseNotAcceptedRadio.Top + WizardForm.LicenseNotAcceptedRadio.Height + ScaleY(6);
+  ScrollHint.Font.Color := clGray;
+  LicenseRead := False;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpLicense then
+  begin
+    UpdateLicenseState;
+    if ScrollTimer = 0 then
+      ScrollTimer := SetTimer(0, 0, 150, CreateCallback(@CheckLicenseScroll));
+  end
+  else if ScrollTimer <> 0 then
+  begin
+    KillTimer(0, ScrollTimer);
+    ScrollTimer := 0;
+  end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  if ScrollTimer <> 0 then
+    KillTimer(0, ScrollTimer);
+end;

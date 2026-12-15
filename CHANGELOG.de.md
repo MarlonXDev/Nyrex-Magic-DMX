@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.1] - 2026-12-15
+- Änderung: Setup nur noch auf Englisch, ohne Sprachauswahl
+- Änderung: Die Lizenz im Setup muss bis zum Ende gescrollt werden, bevor man sie annehmen kann
+- Fix: Einträge mit dem Label Änderung fehlten im deutschen Update-Log
+
 ## [0.1.0] - 2026-12-15
 - Neu: DMX-Steuerung am Desktop mit Fixtures, Szenen, Chasern, Effekten und Collections
 - Neu: Art-Net-, E1.31-(sACN)-, OSC- und Loopback-Ausgänge, mehrere Ausgänge pro Universum, Universen lassen sich hinzufügen und entfernen

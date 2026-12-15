@@ -23,7 +23,7 @@ pub struct Version {
 }
 
 fn label(word: &str) -> Option<Label> {
-    match word.trim().to_ascii_lowercase().as_str() {
+    match word.trim().to_lowercase().as_str() {
         "new" | "neu" | "added" => Some(Label::New),
         "changed" | "change" | "änderung" | "geändert" => Some(Label::Changed),
         "fix" | "fixed" | "behoben" => Some(Label::Fixed),
