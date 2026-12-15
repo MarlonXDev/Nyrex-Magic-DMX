@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3] - 2026-12-15
+- Neu: Effekte schalten ihr Licht selbst an, solange sie laufen und nichts anderes Helligkeit oder Farbe setzt, damit Movements und Lauflichter immer sichtbar sind
+- Neu: Fixture-Ordner lässt sich im Fenster Fixtures hinzufügen und im Menü Bibliothek öffnen, dort abgelegte .qxf-Dateien werden mit Neu laden eingelesen
+- Änderung: Effekt-Editor neu aufgebaut: nur passende Lampen werden gezeigt und beim Wechsel des Effekttyps automatisch gewählt, Tempo-Vorwahl Langsam, Normal und Schnell, Beat-Längen als Knöpfe, selten genutzte Einstellungen unter Weitere Einstellungen
+- Fix: Movements auf Moving Heads mit Dimmer auf 0 oder ohne Farbe liefen unsichtbar
+- Fix: Helligkeitseffekte auf RGB-Lampen mit Dimmer blieben ohne Farbe dunkel
+- Fix: Beim Wechsel des Effekttyps blieben Lampen gewählt, die den neuen Effekt nicht können
+
 ## [0.3.2] - 2026-12-15
 - Änderung: Die letzte Aktion gewinnt: Eine gestartete Szene, ein Chaser oder Effekt übernimmt seine Kanäle von Presets und Farbwählern
 - Änderung: ALLES STOPP und Alle Universen freigeben geben auch alle Presets frei

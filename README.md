@@ -33,14 +33,14 @@ By default the program looks for a new version on every start and quietly every 
 
 ## What it can do
 
-- **Fixtures.** Generic dimmers, RGB, RGBW, RGBA, RGBWAUV, moving heads, strobes, fog, VRSL movers and static lights, your own `.qxf` files and the whole QLC+ library on your PC. Channel types can be changed per fixture.
+- **Fixtures.** Generic dimmers, RGB, RGBW, RGBA, RGBWAUV, moving heads, strobes, fog, VRSL movers and static lights, your own `.qxf` files (import them or drop them into the fixture folder) and the whole QLC+ library on your PC, grouped by manufacturer with favorites. Channel types can be changed per fixture.
 - **Scenes, chasers, collections.** Fades in and out, chaser steps with fade and hold in seconds or beats, loop, ping-pong, single shot and random order.
-- **44 effects and 30+ templates.** Ballyhoo, sweeps, waves, crossing beams, spiral, star, bounce, chases, strobes, sparkle, fire, rainbow, police and more, with spread across fixtures, BPM sync and a live preview. Templates create a finished effect with the fitting fixtures in one click.
-- **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads, color pickers and cue lists. Every widget can get a hotkey and can be learned to a MIDI pad or fader, an OSC message or a DMX input.
-- **Presets.** Ready-made rows for brightness, colors, positions, movements and effects, or a complete preset page, built from the fixtures of your show.
+- **44 effects and 30+ templates.** Ballyhoo, sweeps, waves, crossing beams, spiral, star, bounce, chases, strobes, sparkle, fire, rainbow, police and more, with spread across fixtures, BPM sync and a live preview. Templates create a finished effect with the fitting fixtures in one click, and effects turn their light on by themselves, so a movement never runs in the dark.
+- **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads, color pickers and cue lists. Every widget can get a hotkey and can be learned to a MIDI pad or fader, an OSC message or a DMX input. Pages are endless: move around with the right mouse button. Edit mode has copy, paste, duplicate, undo and redo.
+- **Presets.** Ready-made rows for brightness, colors, positions, movements and effects, or a complete preset page, built from the fixtures of your show. The last action wins, so presets and effects never block each other.
 - **MIDI controllers.** APC mini, Launchpad, X-Touch or any fader box: switch it on, teach the pads, and they light up while their function runs.
 - **Outputs and inputs.** Art-Net, E1.31 (sACN, unicast or multicast), OSC and loopback, several outputs per universe, as many universes as you need. Inputs can be mixed into a universe.
-- **Live tools.** Simple desk with all 512 faders of a universe, a frame around every fixture and a jump to any channel, a monitor with fixture categories, tap tempo, Grand Master, blackout and stop all.
+- **Live tools.** Simple desk with all 512 faders of a universe, a frame around every fixture, typed values in 0–255 or percent and a jump to any channel, a monitor with fixture categories, tap tempo, Grand Master, blackout and stop all.
 - **QLC+ import.** Workspaces (`.qxw`) with universes, fixtures, scenes, chasers, sequences, EFX, RGB matrices, collections and the virtual console. A report shows what was converted and what was skipped.
 - **Errors and conflicts.** One page lists problems that can stop a show from working, such as overlapping fixtures, universes without output or double hotkeys. One click opens a filled-in GitHub issue.
 - **Your look and language.** Light, Dark and Midnight designs. English, with German built in. More languages and a translated handbook can be added as files.

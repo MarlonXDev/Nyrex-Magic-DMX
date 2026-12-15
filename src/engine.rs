@@ -360,6 +360,8 @@ impl Shared {
         let project = compiled.project.clone();
         let nu = project.universes.len();
         let mut out = vec![[0f32; 512]; nu];
+        let mut touched = vec![[false; 512]; nu];
+        let mut fallback: Vec<(u32, f32, EffectGroup, bool)> = Vec::new();
         for r in self.runs.iter_mut() {
             let (fi, fo) = project.function(r.fid).map(|f| (f.fade_in, f.fade_out)).unwrap_or((0.0, 0.0));
             match r.state {
@@ -384,7 +386,7 @@ impl Shared {
             let level = r.level;
             match &func.body {
                 FunctionBody::Scene { values } => {
-                    write_scene(&compiled, &mut out, values, level, gain, None, 1.0);
+                    write_scene(&compiled, &mut out, &mut touched, values, level, gain, None, 1.0);
                 }
                 FunctionBody::Chaser { steps, order, bpm_mode } => {
                     if steps.is_empty() {
@@ -400,8 +402,8 @@ impl Shared {
                     let cur_vals = scene_values(&project, st.function);
                     let prev_vals = r.prev_step.and_then(|p| steps.get(p)).map(|s| scene_values(&project, s.function));
                     match prev_vals {
-                        Some(pv) if a < 1.0 => write_scene(&compiled, &mut out, &cur_vals, level, gain, Some(&pv), a),
-                        _ => write_scene(&compiled, &mut out, &cur_vals, level, gain, None, 1.0),
+                        Some(pv) if a < 1.0 => write_scene(&compiled, &mut out, &mut touched, &cur_vals, level, gain, Some(&pv), a),
+                        _ => write_scene(&compiled, &mut out, &mut touched, &cur_vals, level, gain, None, 1.0),
                     }
                     if r.state == RunState::On && dur > 0.0 && elapsed >= dur {
                         let n = steps.len();
@@ -445,10 +447,48 @@ impl Shared {
                     for (i, fid) in p.fixtures.iter().enumerate() {
                         let Some(fx) = compiled.fixtures.get(fid) else { continue };
                         let s = effects::sample(p, phase, i, n);
-                        write_sample(fx, &mut out, s, p, level, gain);
+                        write_sample(fx, &mut out, &mut touched, s, p, level, gain);
+                        fallback.push((*fid, level * gain, p.kind.group(), p.open_dimmer));
                     }
                 }
                 FunctionBody::Collection { .. } => {}
+            }
+        }
+        for (fid, level, group, open) in fallback {
+            let Some(fx) = compiled.fixtures.get(&fid) else { continue };
+            if fx.universe >= nu {
+                continue;
+            }
+            let free = |touched: &Vec<[bool; 512]>, ch: Option<usize>| {
+                ch.map(|c| fx.base + c).filter(|a| *a < 512).map(|a| !touched[fx.universe][a])
+            };
+            if open || group == EffectGroup::Movement {
+                for d in &fx.dimmers {
+                    if free(&touched, Some(*d)) == Some(true) {
+                        let a = fx.base + d;
+                        out[fx.universe][a] = out[fx.universe][a].max(255.0 * level);
+                    }
+                }
+            }
+            if group != EffectGroup::Color {
+                let rgb = [fx.red, fx.green, fx.blue];
+                let any = rgb.iter().any(|c| c.is_some());
+                let untouched = rgb.iter().all(|c| free(&touched, *c) != Some(false));
+                if any && untouched && (group == EffectGroup::Movement || !fx.dimmers.is_empty()) {
+                    for c in rgb.into_iter().flatten() {
+                        let a = fx.base + c;
+                        if a < 512 {
+                            out[fx.universe][a] = out[fx.universe][a].max(255.0 * level);
+                        }
+                    }
+                } else if !any && group == EffectGroup::Movement {
+                    if let Some(w) = fx.white {
+                        if free(&touched, Some(w)) == Some(true) {
+                            let a = fx.base + w;
+                            out[fx.universe][a] = out[fx.universe][a].max(255.0 * level);
+                        }
+                    }
+                }
             }
         }
         for (ri, n, cur) in rand_steps {
@@ -505,7 +545,17 @@ fn scene_values(project: &Project, fid: u32) -> Vec<SceneValue> {
     }
 }
 
-fn write_scene(c: &Compiled, out: &mut [[f32; 512]], values: &[SceneValue], level: f32, gain: f32, from: Option<&[SceneValue]>, a: f32) {
+#[allow(clippy::too_many_arguments)]
+fn write_scene(
+    c: &Compiled,
+    out: &mut [[f32; 512]],
+    touched: &mut [[bool; 512]],
+    values: &[SceneValue],
+    level: f32,
+    gain: f32,
+    from: Option<&[SceneValue]>,
+    a: f32,
+) {
     let lookup = |vals: &[SceneValue], fixture: u32, ch: u16| -> Option<u8> {
         vals.iter().find(|v| v.fixture == fixture && v.channel == ch).map(|v| v.value)
     };
@@ -515,9 +565,10 @@ fn write_scene(c: &Compiled, out: &mut [[f32; 512]], values: &[SceneValue], leve
             return;
         }
         let addr = fx.base + ch as usize;
-        if addr >= 512 {
+        if addr >= 512 || fx.universe >= out.len() {
             return;
         }
+        touched[fx.universe][addr] = true;
         let slot = &mut out[fx.universe][addr];
         if c.htp[fx.universe][addr] {
             *slot = slot.max(value * level * gain);
@@ -545,12 +596,23 @@ fn write_scene(c: &Compiled, out: &mut [[f32; 512]], values: &[SceneValue], leve
     }
 }
 
-fn put(out: &mut [[f32; 512]], fx: &FixtureIndex, ch: Option<usize>, v: f32, htp: bool, level: f32, gain: f32) {
+#[allow(clippy::too_many_arguments)]
+fn put(
+    out: &mut [[f32; 512]],
+    touched: &mut [[bool; 512]],
+    fx: &FixtureIndex,
+    ch: Option<usize>,
+    v: f32,
+    htp: bool,
+    level: f32,
+    gain: f32,
+) {
     let Some(ch) = ch else { return };
     let addr = fx.base + ch;
-    if addr >= 512 {
+    if addr >= 512 || fx.universe >= out.len() {
         return;
     }
+    touched[fx.universe][addr] = true;
     let slot = &mut out[fx.universe][addr];
     if htp {
         *slot = slot.max(v * level * gain);
@@ -559,13 +621,21 @@ fn put(out: &mut [[f32; 512]], fx: &FixtureIndex, ch: Option<usize>, v: f32, htp
     }
 }
 
-fn write_sample(fx: &FixtureIndex, out: &mut [[f32; 512]], s: effects::Sample, p: &crate::model::EffectParams, level: f32, gain: f32) {
+fn write_sample(
+    fx: &FixtureIndex,
+    out: &mut [[f32; 512]],
+    touched: &mut [[bool; 512]],
+    s: effects::Sample,
+    p: &crate::model::EffectParams,
+    level: f32,
+    gain: f32,
+) {
     let has_rgb = fx.red.is_some() || fx.green.is_some() || fx.blue.is_some();
     let mut rgb = s.rgb;
     if let Some(i) = s.intensity {
         if !fx.dimmers.is_empty() {
             for d in &fx.dimmers {
-                put(out, fx, Some(*d), i * 255.0, true, level, gain);
+                put(out, touched, fx, Some(*d), i * 255.0, true, level, gain);
             }
             if rgb.is_none() && has_rgb && p.kind.group() == EffectGroup::Intensity && p.color_a != [255, 255, 255] {
                 rgb = Some([p.color_a[0] as f32 / 255.0, p.color_a[1] as f32 / 255.0, p.color_a[2] as f32 / 255.0]);
@@ -574,22 +644,18 @@ fn write_sample(fx: &FixtureIndex, out: &mut [[f32; 512]], s: effects::Sample, p
             let base = rgb.unwrap_or([p.color_a[0] as f32 / 255.0, p.color_a[1] as f32 / 255.0, p.color_a[2] as f32 / 255.0]);
             rgb = Some([base[0] * i, base[1] * i, base[2] * i]);
         } else if let Some(w) = fx.white {
-            put(out, fx, Some(w), i * 255.0, true, level, gain);
-        }
-    } else if rgb.is_some() && p.open_dimmer {
-        for d in &fx.dimmers {
-            put(out, fx, Some(*d), 255.0, true, level, gain);
+            put(out, touched, fx, Some(w), i * 255.0, true, level, gain);
         }
     }
     if let Some(mut c) = rgb {
         if p.use_white && fx.white.is_some() {
             let w = c[0].min(c[1]).min(c[2]);
             c = [c[0] - w, c[1] - w, c[2] - w];
-            put(out, fx, fx.white, w * 255.0, true, level, gain);
+            put(out, touched, fx, fx.white, w * 255.0, true, level, gain);
         }
-        put(out, fx, fx.red, c[0] * 255.0, true, level, gain);
-        put(out, fx, fx.green, c[1] * 255.0, true, level, gain);
-        put(out, fx, fx.blue, c[2] * 255.0, true, level, gain);
+        put(out, touched, fx, fx.red, c[0] * 255.0, true, level, gain);
+        put(out, touched, fx, fx.green, c[1] * 255.0, true, level, gain);
+        put(out, touched, fx, fx.blue, c[2] * 255.0, true, level, gain);
     }
     for (v, coarse, fine) in [(s.pan, fx.pan, fx.pan_fine), (s.tilt, fx.tilt, fx.tilt_fine)] {
         if let Some(v) = v {
@@ -597,10 +663,10 @@ fn write_sample(fx: &FixtureIndex, out: &mut [[f32; 512]], s: effects::Sample, p
             let hi = (full / 256.0).floor();
             let lo = full - hi * 256.0;
             if fine.is_some() {
-                put(out, fx, coarse, hi, false, level, 1.0);
-                put(out, fx, fine, lo, false, level, 1.0);
+                put(out, touched, fx, coarse, hi, false, level, 1.0);
+                put(out, touched, fx, fine, lo, false, level, 1.0);
             } else {
-                put(out, fx, coarse, v * 255.0, false, level, 1.0);
+                put(out, touched, fx, coarse, v * 255.0, false, level, 1.0);
             }
         }
     }
@@ -865,6 +931,32 @@ mod tests {
         s.tick(&[]);
         let pan = s.output[0][9] as u32 * 256 + s.output[0][10] as u32;
         assert!(pan > 40000 && pan < 50000, "pan {pan}");
+    }
+
+    #[test]
+    fn effects_stay_visible() {
+        let mut p = project();
+        let head = p.fixtures.iter().find(|f| f.id == 2).unwrap().clone();
+        let base = head.address as usize - 1;
+        let idx = |k: ChannelKind| base + head.channels.iter().position(|c| c.kind == k).unwrap();
+        let mut chase = EffectParams::new(EffectKind::Pulse);
+        chase.fixtures = vec![1];
+        p.functions.push(Function { id: 13, name: "Pulse".into(), fade_in: 0.0, fade_out: 0.0, body: FunctionBody::Effect(chase) });
+        let mut s = test_shared(p);
+        s.start(12);
+        s.tick(&[]);
+        assert_eq!(s.output[0][idx(ChannelKind::Dimmer)], 255);
+        assert_eq!(s.output[0][idx(ChannelKind::Red)], 255);
+        assert_eq!(s.output[0][idx(ChannelKind::Blue)], 255);
+        s.set_programmer(0, idx(ChannelKind::Dimmer), Some(0));
+        s.tick(&[]);
+        assert_eq!(s.output[0][idx(ChannelKind::Dimmer)], 0);
+        s.stop(12);
+        s.start(10);
+        s.start(13);
+        s.tick(&[]);
+        assert_eq!(s.output[0][1], 200);
+        assert_eq!(s.output[0][2], 0);
     }
 
     #[test]

@@ -27,21 +27,43 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn load() -> Self {
-        let mut user = Vec::new();
+    fn read_user() -> Vec<FixtureDef> {
+        let mut user: Vec<FixtureDef> = Vec::new();
         if let Ok(rd) = std::fs::read_dir(settings::fixtures_dir()) {
             for e in rd.flatten() {
                 let p = e.path();
-                if p.extension().and_then(|s| s.to_str()) == Some("json") {
-                    match std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<FixtureDef>(&t).ok()) {
-                        Some(d) => user.push(d),
-                        None => diag::warn(Category::File, format!("fixture file {} could not be read", p.display())),
+                let ext = p.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase());
+                let def = match ext.as_deref() {
+                    Some("json") => std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<FixtureDef>(&t).ok()),
+                    Some("qxf") => std::fs::read_to_string(&p).ok().and_then(|t| crate::qlc::parse_qxf(&t, "folder").ok()),
+                    _ => continue,
+                };
+                match def {
+                    Some(d) => {
+                        if !user.iter().any(|u| u.manufacturer == d.manufacturer && u.model == d.model) {
+                            user.push(d);
+                        }
                     }
+                    None => diag::warn(Category::File, format!("fixture file {} could not be read", p.display())),
                 }
             }
         }
         user.sort_by(|a, b| a.key().to_lowercase().cmp(&b.key().to_lowercase()));
-        Self { builtin: builtin_library(), user, qlc: Arc::new(Mutex::new(None)), cache: HashMap::new() }
+        user
+    }
+
+    pub fn load() -> Self {
+        Self { builtin: builtin_library(), user: Self::read_user(), qlc: Arc::new(Mutex::new(None)), cache: HashMap::new() }
+    }
+
+    pub fn reload_user(&mut self) {
+        self.user = Self::read_user();
+    }
+
+    pub fn open_folder() {
+        let d = settings::fixtures_dir();
+        let _ = std::fs::create_dir_all(&d);
+        let _ = open::that(d);
     }
 
     pub fn scan_qlc(&self) {

@@ -114,7 +114,7 @@ Several fixtures get numbers after the name, for example Par 1, Par 2.
 
 - **Generic** fixtures: dimmer, RGB, RGBW, RGBA, RGBWAUV, moving head spot and wash, strobe, fog machine, laser, and generic devices with 2 to 32 channels.
 - **VRSL** moving head and static light for VRChat worlds.
-- **Own** marks your own fixtures. Add them with **Library > Import fixture file (.qxf)**.
+- **Own** marks your own fixtures. Add them with **Library > Import fixture file (.qxf)**, or put `.qxf` files into the fixture folder (**Open fixture folder** in the Add fixtures window or in the Library menu) and press **Reload**.
 - **QLC+** marks fixtures from the QLC+ library on this PC. If QLC+ is installed, its library and your own QLC+ fixtures are found when the program starts. **Library > Rescan QLC+ fixtures** looks again, for example after you made a new fixture in QLC+.
 
 All groups start closed, so the list stays short; click a group to open it. While you search, every group with a match is open. Click the **star** in front of a fixture to add it to **Favorites**, which is always the first group. The same fixture never shows up twice, even when it is built in and also in your QLC+ library.
@@ -172,18 +172,16 @@ Effects create values live. Choose the effect type, then the fixtures, in the or
 - **Color**: rainbow, color fade, color chase, police, color strobe, random colors, two colors alternating, color sparkle.
 - **Movement**: circle, figure eight, horizontal and vertical line, square, diamond, fan, random movement, ballyhoo, tilt wave, pan sweep, tilt sweep, spiral, cross, pendulum, flower, triangle, star, Lissajous loop, scissors, tilt fan, bounce.
 
-The parameters:
+The editor is built from top to bottom:
 
-- **Speed** in cycles per second, or switch on **Follow BPM** and set how many beats one cycle takes.
-- **Spread** shifts the fixtures against each other. 0 moves all together, 1 spreads them evenly over one cycle, which makes waves and chases.
-- **Reverse direction** runs the effect the other way.
-- **Width** sets how long a light stays on in blink, chase and sparkle.
-- **Size** and **Center** set the size and middle of movement shapes.
-- **Color** settings choose the colors of color effects, or the color RGB fixtures use for intensity effects.
-- **Open dimmer** sets the dimmer to full during color effects, so the colors are visible.
-- **Use white channel** moves the white part of a color to the white LED.
+- **Effect**: the type, with a short description and a live **preview** below.
+- **Lights**: only fixtures that can do this effect are listed (moving heads for movements, RGB lights for colors). Click a light to add or remove it; the number shows the order in which chases and waves run. **Use all fitting** adds all of them. When you change to an effect of another kind, the fitting lights are picked for you, and a yellow line tells you when no light is chosen.
+- **Timing**: **Own tempo** with Slow, Normal or Fast (or the slider), or **Follow the beat** with one run taking ½ to 16 beats of the global BPM.
+- **Lights all together / one after another**: how much the lights are shifted against each other. One after another makes waves and chases.
+- **Size** from small to big for movements, **Colors** for color effects, **Color** for RGB lights in intensity effects.
+- **More settings**: reverse direction, width (how long a light stays on in blink, chase and sparkle), the center of movement shapes, **Light on automatically** and the white channel.
 
-The **preview** shows the result before it reaches the lights. Use **All fitting** to add every fixture that has the needed channels.
+**Light on automatically** is on by default. While the effect runs it turns the dimmer up, and for moving heads also white, as long as nothing else controls brightness or color. So a movement is never running in the dark, and a chase on RGB lights is visible without setting a color first. As soon as a scene, preset or effect sets the brightness or color, that one is used.
 
 ### Effect templates
 

@@ -1,7 +1,7 @@
 use super::{theme, App};
 use crate::effects;
 use crate::fixtures::ChannelKind;
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::model::*;
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::collections::HashSet;
@@ -511,14 +511,35 @@ fn chaser_editor(app: &mut App, ui: &mut egui::Ui, steps: &mut Vec<ChaserStep>, 
     }
 }
 
-fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
+fn fits(f: &Fixture, g: EffectGroup) -> bool {
+    match g {
+        EffectGroup::Movement => f.has(ChannelKind::Pan) || f.has(ChannelKind::Tilt),
+        EffectGroup::Color => f.has(ChannelKind::Red) && f.has(ChannelKind::Green) && f.has(ChannelKind::Blue),
+        EffectGroup::Intensity => {
+            f.has(ChannelKind::Dimmer) || f.has(ChannelKind::Red) || f.has(ChannelKind::White) || f.has(ChannelKind::Shutter)
+        }
+    }
+}
+
+fn row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.horizontal(|ui| {
-        ui.label(t("fx.type"));
-        egui::ComboBox::from_id_salt("fxkind").width(220.0).height(560.0).selected_text(t(e.kind.key())).show_ui(ui, |ui| {
+        ui.allocate_ui_with_layout(Vec2::new(130.0, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_width(130.0);
+            ui.label(RichText::new(label).color(theme::DIM()));
+        });
+        add(ui);
+    });
+    ui.add_space(3.0);
+}
+
+fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
+    let group = e.kind.group();
+    row(ui, &t("fx.type"), |ui| {
+        egui::ComboBox::from_id_salt("fxkind").width(240.0).height(560.0).selected_text(t(e.kind.key())).show_ui(ui, |ui| {
             for (g, key) in [
-                (EffectGroup::Intensity, "fx.group_intensity"),
-                (EffectGroup::Color, "fx.group_color"),
                 (EffectGroup::Movement, "fx.group_move"),
+                (EffectGroup::Color, "fx.group_color"),
+                (EffectGroup::Intensity, "fx.group_intensity"),
             ] {
                 ui.label(RichText::new(t(key)).color(theme::DIM()).small());
                 for k in EffectKind::ALL.into_iter().filter(|k| k.group() == g) {
@@ -531,6 +552,12 @@ fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
                         } else if old_group == EffectGroup::Intensity && g == EffectGroup::Color {
                             e.color_a = [255, 40, 160];
                         }
+                        let ok = e.fixtures.iter().any(|id| app.project.fixture(*id).map(|f| fits(f, g)).unwrap_or(false));
+                        if !ok {
+                            e.fixtures = crate::templates::fitting(&app.project, g);
+                        } else {
+                            e.fixtures.retain(|id| app.project.fixture(*id).map(|f| fits(f, g)).unwrap_or(false));
+                        }
                     }
                 }
             }
@@ -539,117 +566,142 @@ fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
     theme::note(ui, &t(&format!("{}.desc", e.kind.key())));
     ui.add_space(6.0);
     preview(ui, app, e);
-    ui.add_space(6.0);
-    ui.columns(2, |cols| {
-        let ui = &mut cols[0];
-        theme::section(ui, &t("fx.params"));
-        egui::Grid::new("fxp").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label(t("fx.sync"));
-            ui.checkbox(&mut e.bpm_sync, t("fx.sync_bpm"));
-            ui.end_row();
-            if e.bpm_sync {
-                ui.label(t("fx.beats"));
-                ui.add(egui::Slider::new(&mut e.beats, 0.25..=32.0).logarithmic(true).suffix(format!(" {}", t("chaser.beats"))));
-            } else {
-                ui.label(t("fx.speed"));
-                ui.add(egui::Slider::new(&mut e.speed, 0.01..=20.0).logarithmic(true).suffix(" Hz"));
-            }
-            ui.end_row();
-            ui.label(t("fx.spread")).on_hover_text(t("fx.spread_hint"));
-            ui.add(egui::Slider::new(&mut e.spread, 0.0..=1.0));
-            ui.end_row();
-            ui.label(t("fx.reverse"));
-            ui.checkbox(&mut e.reverse, "");
-            ui.end_row();
-            if e.kind.group() != EffectGroup::Movement {
-                ui.label(t("fx.width")).on_hover_text(t("fx.width_hint"));
-                ui.add(egui::Slider::new(&mut e.width, 0.01..=1.0));
-                ui.end_row();
-            }
-            if e.kind.group() == EffectGroup::Movement {
-                ui.label(t("fx.size"));
-                ui.add(egui::Slider::new(&mut e.size, 0.0..=1.0));
-                ui.end_row();
-                ui.label(t("fx.center_x"));
-                ui.add(egui::Slider::new(&mut e.center_x, 0.0..=1.0));
-                ui.end_row();
-                ui.label(t("fx.center_y"));
-                ui.add(egui::Slider::new(&mut e.center_y, 0.0..=1.0));
-                ui.end_row();
-            } else {
-                ui.label(if e.kind.group() == EffectGroup::Intensity { t("fx.color_rgb") } else { t("fx.color_a") });
-                egui::color_picker::color_edit_button_srgb(ui, &mut e.color_a);
-                ui.end_row();
-                if matches!(e.kind, EffectKind::ColorFade | EffectKind::ColorChase | EffectKind::Alternate | EffectKind::ColorSparkle) {
-                    ui.label(t("fx.color_b"));
-                    egui::color_picker::color_edit_button_srgb(ui, &mut e.color_b);
-                    ui.end_row();
-                }
-                if e.kind.group() == EffectGroup::Color {
-                    ui.label(t("fx.open_dimmer")).on_hover_text(t("fx.open_dimmer_hint"));
-                    ui.checkbox(&mut e.open_dimmer, "");
-                    ui.end_row();
-                }
-                ui.label(t("fx.use_white")).on_hover_text(t("fx.use_white_hint"));
-                ui.checkbox(&mut e.use_white, "");
-                ui.end_row();
+    ui.add_space(8.0);
+
+    let fitting = crate::templates::fitting(&app.project, group);
+    let good = e.fixtures.iter().filter(|id| app.project.fixture(**id).map(|f| fits(f, group)).unwrap_or(false)).count();
+    theme::section(ui, &t("fx.fixtures"));
+    if fitting.is_empty() {
+        ui.label(
+            RichText::new(t(match group {
+                EffectGroup::Movement => "fx.need_movers",
+                EffectGroup::Color => "fx.need_rgb",
+                EffectGroup::Intensity => "fx.need_any",
+            }))
+            .color(theme::YELLOW),
+        );
+    } else if good == 0 {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(t("fx.no_fitting_chosen")).color(theme::YELLOW));
+            if ui.add(theme::primary(tf("fx.use_all_fitting", &[("n", fitting.len().to_string())]))).clicked() {
+                e.fixtures = fitting.clone();
             }
         });
-        let ui = &mut cols[1];
-        theme::section(ui, &t("fx.fixtures"));
-        let need: &[ChannelKind] = match e.kind.group() {
-            EffectGroup::Movement => &[ChannelKind::Pan, ChannelKind::Tilt],
-            EffectGroup::Color => &[ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue],
-            EffectGroup::Intensity => &[],
-        };
+    } else {
         ui.horizontal(|ui| {
-            if ui.small_button(t("fx.all")).clicked() {
-                e.fixtures =
-                    app.project.fixtures.iter().filter(|f| need.is_empty() || need.iter().any(|k| f.has(*k))).map(|f| f.id).collect();
+            ui.label(
+                RichText::new(tf("fx.chosen_count", &[("n", good.to_string()), ("m", fitting.len().to_string())])).color(theme::TEXT()),
+            );
+            if good < fitting.len() && ui.small_button(tf("fx.use_all_fitting", &[("n", fitting.len().to_string())])).clicked() {
+                e.fixtures = fitting.clone();
             }
             if ui.small_button(t("fx.none")).clicked() {
                 e.fixtures.clear();
             }
-            theme::hint(ui, &t("fx.order_hint"));
         });
-        let mut swap = None;
-        let mut remove = None;
-        let n = e.fixtures.len();
-        for (i, id) in e.fixtures.iter().enumerate() {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{}.", i + 1)).color(theme::DIM()));
-                ui.label(app.project.fixture(*id).map(|f| f.name.clone()).unwrap_or_else(|| t("common.missing")));
-                if i > 0 && theme::arrow_button(ui, true).clicked() {
-                    swap = Some((i, i - 1));
+    }
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| {
+        for f in app.project.fixtures.iter().filter(|f| fits(f, group)) {
+            let mut on = e.fixtures.contains(&f.id);
+            let pos = e.fixtures.iter().position(|x| *x == f.id);
+            let label = match pos {
+                Some(i) => format!("{}. {}", i + 1, f.name),
+                None => f.name.clone(),
+            };
+            if ui.toggle_value(&mut on, label).on_hover_text(t("fx.order_hint")).changed() {
+                if on {
+                    e.fixtures.push(f.id);
+                } else {
+                    e.fixtures.retain(|x| *x != f.id);
                 }
-                if i + 1 < n && theme::arrow_button(ui, false).clicked() {
-                    swap = Some((i, i + 1));
+            }
+        }
+    });
+    ui.add_space(8.0);
+
+    theme::section(ui, &t("fx.params"));
+    row(ui, &t("fx.timing"), |ui| {
+        ui.selectable_value(&mut e.bpm_sync, false, t("fx.free"));
+        ui.selectable_value(&mut e.bpm_sync, true, t("fx.sync_bpm"));
+    });
+    if e.bpm_sync {
+        row(ui, &t("fx.one_cycle"), |ui| {
+            for b in [0.5f32, 1.0, 2.0, 4.0, 8.0, 16.0] {
+                let txt = if b < 1.0 { "½".to_string() } else { format!("{b:.0}") };
+                if ui.selectable_label((e.beats - b).abs() < 0.01, txt).clicked() {
+                    e.beats = b;
                 }
-                if ui.small_button("✖").clicked() {
-                    remove = Some(i);
+            }
+            ui.label(RichText::new(t("chaser.beats")).color(theme::DIM()));
+        });
+    } else {
+        row(ui, &t("fx.speed"), |ui| {
+            let d = e.kind.default_speed();
+            for (key, m) in [("fx.slow", 0.4f32), ("fx.normal", 1.0), ("fx.fast", 2.5)] {
+                if ui.selectable_label((e.speed / d - m).abs() < 0.05, t(key)).clicked() {
+                    e.speed = d * m;
+                }
+            }
+            ui.add(egui::Slider::new(&mut e.speed, 0.01..=20.0).logarithmic(true).suffix(" Hz"));
+        });
+    }
+    row(ui, &t("fx.spread_simple"), |ui| {
+        ui.label(RichText::new(t("fx.together")).size(12.0).color(theme::DIM()));
+        ui.add(egui::Slider::new(&mut e.spread, 0.0..=1.0).show_value(false));
+        ui.label(RichText::new(t("fx.one_after")).size(12.0).color(theme::DIM()));
+    });
+    match group {
+        EffectGroup::Movement => {
+            row(ui, &t("fx.size"), |ui| {
+                ui.label(RichText::new(t("fx.small")).size(12.0).color(theme::DIM()));
+                ui.add(egui::Slider::new(&mut e.size, 0.0..=1.0).show_value(false));
+                ui.label(RichText::new(t("fx.big")).size(12.0).color(theme::DIM()));
+            });
+        }
+        EffectGroup::Color if !matches!(e.kind, EffectKind::Rainbow | EffectKind::Police | EffectKind::RandomColor) => {
+            row(ui, &t("fx.colors"), |ui| {
+                egui::color_picker::color_edit_button_srgb(ui, &mut e.color_a);
+                if matches!(e.kind, EffectKind::ColorFade | EffectKind::ColorChase | EffectKind::Alternate | EffectKind::ColorSparkle) {
+                    egui::color_picker::color_edit_button_srgb(ui, &mut e.color_b);
                 }
             });
         }
-        if let Some((a, b)) = swap {
-            e.fixtures.swap(a, b);
+        EffectGroup::Color => {}
+        EffectGroup::Intensity if e.kind != EffectKind::Fire => {
+            row(ui, &t("fx.color_rgb"), |ui| {
+                egui::color_picker::color_edit_button_srgb(ui, &mut e.color_a);
+                theme::hint(ui, &t("fx.color_rgb_hint"));
+            });
         }
-        if let Some(i) = remove {
-            e.fixtures.remove(i);
+        EffectGroup::Intensity => {}
+    }
+    ui.add_space(4.0);
+    egui::CollapsingHeader::new(t("fx.more")).id_salt("fx_more").show(ui, |ui| {
+        row(ui, &t("fx.reverse"), |ui| {
+            ui.checkbox(&mut e.reverse, "");
+        });
+        if group != EffectGroup::Movement {
+            row(ui, &t("fx.width"), |ui| {
+                ui.add(egui::Slider::new(&mut e.width, 0.01..=1.0));
+                theme::hint(ui, &t("fx.width_hint"));
+            });
+        } else {
+            row(ui, &t("fx.center_x"), |ui| {
+                ui.add(egui::Slider::new(&mut e.center_x, 0.0..=1.0));
+            });
+            row(ui, &t("fx.center_y"), |ui| {
+                ui.add(egui::Slider::new(&mut e.center_y, 0.0..=1.0));
+            });
         }
-        let others: Vec<(u32, String)> = app
-            .project
-            .fixtures
-            .iter()
-            .filter(|f| !e.fixtures.contains(&f.id) && (need.is_empty() || need.iter().any(|k| f.has(*k))))
-            .map(|f| (f.id, f.name.clone()))
-            .collect();
-        if !others.is_empty() {
-            egui::ComboBox::from_id_salt("fx_add").selected_text(t("fx.add_fixture")).show_ui(ui, |ui| {
-                for (id, name) in others {
-                    if ui.selectable_label(false, name).clicked() {
-                        e.fixtures.push(id);
-                    }
-                }
+        row(ui, &t("fx.light_on"), |ui| {
+            ui.checkbox(&mut e.open_dimmer, "");
+            theme::hint(ui, &t("fx.light_on_hint"));
+        });
+        if group != EffectGroup::Movement {
+            row(ui, &t("fx.use_white"), |ui| {
+                ui.checkbox(&mut e.use_white, "");
+                theme::hint(ui, &t("fx.use_white_hint"));
             });
         }
     });

@@ -114,7 +114,7 @@ Mehrere Fixtures bekommen Nummern hinter dem Namen, zum Beispiel Par 1, Par 2.
 
 - **Generische** Fixtures: Dimmer, RGB, RGBW, RGBA, RGBWAUV, Moving Head Spot und Wash, Strobo, Nebelmaschine, Laser und allgemeine Geräte mit 2 bis 32 Kanälen.
 - **VRSL** Moving Head und Static Light für VRChat-Welten.
-- **Eigenes** markiert deine eigenen Fixtures. Hinzufügen mit **Bibliothek > Fixture-Datei importieren (.qxf)**.
+- **Eigenes** markiert deine eigenen Fixtures. Hinzufügen mit **Bibliothek > Fixture-Datei importieren (.qxf)**, oder `.qxf`-Dateien in den Fixture-Ordner legen (**Fixture-Ordner öffnen** im Fenster Fixtures hinzufügen oder im Menü Bibliothek) und **Neu laden** drücken.
 - **QLC+** markiert Fixtures aus der QLC+-Bibliothek auf diesem PC. Ist QLC+ installiert, werden seine Bibliothek und deine eigenen QLC+-Fixtures beim Start gefunden. **Bibliothek > QLC+-Fixtures neu suchen** sucht nochmal, zum Beispiel nachdem du in QLC+ ein neues Fixture angelegt hast.
 
 Alle Gruppen sind zuerst zugeklappt, damit die Liste kurz bleibt; ein Klick klappt eine Gruppe auf. Beim Suchen ist jede Gruppe mit Treffer offen. Ein Klick auf den **Stern** vor einem Fixture legt es in die **Favoriten**, die immer die erste Gruppe sind. Dasselbe Fixture steht nie doppelt in der Liste, auch wenn es eingebaut ist und zusätzlich in deiner QLC+-Bibliothek liegt.
@@ -172,18 +172,16 @@ Effekte erzeugen Werte live. Wähle den Effekttyp, dann die Fixtures, in der Rei
 - **Farbe**: Regenbogen, Farbübergang, Farb-Lauflicht, Polizei, Farb-Strobo, Zufallsfarben, zwei Farben im Wechsel, Farb-Funkeln.
 - **Bewegung**: Kreis, Acht, Linie waagerecht und senkrecht, Quadrat, Raute, Fächer, Zufallsbewegung, Ballyhoo, Tilt-Welle, Pan-Schwenk, Tilt-Schwenk, Spirale, Kreuz, Pendel, Blume, Dreieck, Stern, Lissajous-Schleife, Schere, Tilt-Fächer, Hüpfen.
 
-Die Parameter:
+Der Editor ist von oben nach unten aufgebaut:
 
-- **Tempo** in Durchläufen pro Sekunde, oder **Dem BPM folgen** einschalten und festlegen, wie viele Beats ein Durchlauf dauert.
-- **Versatz** verschiebt die Fixtures gegeneinander. 0 bewegt alle zusammen, 1 verteilt sie gleichmäßig über einen Durchlauf, so entstehen Wellen und Lauflichter.
-- **Richtung umdrehen** lässt den Effekt andersherum laufen.
-- **Breite** bestimmt, wie lange ein Licht bei Blinken, Lauflicht und Funkeln an bleibt.
-- **Größe** und **Mitte** bestimmen Größe und Mittelpunkt von Bewegungsfiguren.
-- Die **Farb**-Einstellungen wählen die Farben von Farbeffekten, oder die Farbe, die RGB-Fixtures bei Helligkeitseffekten nutzen.
-- **Dimmer öffnen** setzt den Dimmer bei Farbeffekten auf voll, damit die Farben sichtbar sind.
-- **Weiß-Kanal nutzen** legt den Weißanteil einer Farbe auf die weiße LED.
+- **Effekt**: der Typ, mit kurzer Beschreibung und einer **Vorschau** darunter.
+- **Lampen**: Es stehen nur Fixtures da, die diesen Effekt können (Moving Heads bei Movements, RGB-Lampen bei Farben). Klick eine Lampe an, um sie hinzuzufügen oder zu entfernen; die Zahl zeigt die Reihenfolge, in der Lauflichter und Wellen laufen. **Alle passenden nutzen** fügt alle hinzu. Wechselst du zu einem Effekt einer anderen Art, werden die passenden Lampen automatisch gewählt, und eine gelbe Zeile sagt dir, wenn keine Lampe gewählt ist.
+- **Timing**: **Eigenes Tempo** mit Langsam, Normal oder Schnell (oder dem Schieber), oder **Im Takt**, dann dauert ein Durchlauf ½ bis 16 Beats des globalen BPM.
+- **Lampen alle zusammen / nacheinander**: wie stark die Lampen gegeneinander versetzt sind. Nacheinander ergibt Wellen und Lauflichter.
+- **Größe** von klein bis groß bei Movements, **Farben** bei Farbeffekten, **Farbe** für RGB-Lampen bei Helligkeitseffekten.
+- **Weitere Einstellungen**: Richtung umdrehen, Breite (wie lange ein Licht bei Blinken, Lauflicht und Funkeln an bleibt), die Mitte von Bewegungsfiguren, **Licht automatisch an** und der Weiß-Kanal.
 
-Die **Vorschau** zeigt das Ergebnis, bevor es an die Lampen geht. **Alle passenden** fügt jedes Fixture hinzu, das die nötigen Kanäle hat.
+**Licht automatisch an** ist standardmäßig an. Solange der Effekt läuft, dreht es den Dimmer auf, bei Moving Heads auch Weiß, solange nichts anderes Helligkeit oder Farbe steuert. So fährt ein Movement nie im Dunkeln, und ein Lauflicht auf RGB-Lampen ist sichtbar, ohne vorher eine Farbe zu setzen. Sobald eine Szene, ein Preset oder Effekt Helligkeit oder Farbe setzt, gilt diese.
 
 ### Effekt-Vorlagen
 

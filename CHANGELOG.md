@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3] - 2026-12-15
+- New: Effects turn their light on by themselves while they run, as long as nothing else sets brightness or color, so movements and chases are always visible
+- New: Fixture folder can be opened from the Add fixtures window and the Library menu, .qxf files placed there are loaded with Reload
+- Changed: Effect editor rebuilt: only fitting lights are listed and picked automatically when the effect type changes, tempo presets Slow, Normal and Fast, beat lengths as buttons, rarely used settings under More settings
+- Fix: Movements on moving heads with the dimmer at 0 or no color ran invisibly
+- Fix: Intensity effects on RGB lights with a dimmer stayed dark without a color
+- Fix: Changing the effect type kept lights that cannot do the new effect
+
 ## [0.3.2] - 2026-12-15
 - Changed: The last action wins: starting a scene, chaser or effect takes over its channels from presets and color pickers
 - Changed: STOP ALL and Release all universes also release all presets

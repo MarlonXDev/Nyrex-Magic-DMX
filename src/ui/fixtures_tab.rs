@@ -74,11 +74,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.close_menu();
                 import_qxf(app);
             }
+            if theme::menu_row(ui, &t("fixtures.open_folder"), 0.0).on_hover_text(t("fixtures.open_folder_tip")).clicked() {
+                ui.close_menu();
+                crate::library::Library::open_folder();
+            }
             if theme::menu_row(ui, &t("fixtures.rescan"), 0.0).on_hover_text(t("fixtures.rescan_hint")).clicked() {
                 ui.close_menu();
                 if let Ok(mut s) = app.library.qlc.lock() {
                     *s = None;
                 }
+                app.library.reload_user();
                 app.library.scan_qlc();
             }
             ui.separator();
@@ -369,6 +374,8 @@ fn add_dialog(app: &mut App, ctx: &egui::Context) {
     let width = 1080.0f32.min(screen.x - 80.0).max(760.0);
     let list_h = (screen.y - 250.0).clamp(300.0, 620.0);
     let mut toggle_fav: Option<String> = None;
+    let mut reload = false;
+    let mut import = false;
     egui::Modal::new(egui::Id::new("add_fixture")).show(ctx, |ui| {
         ui.set_width(width);
         ui.heading(t("fixtures.add_title"));
@@ -582,8 +589,29 @@ fn add_dialog(app: &mut App, ctx: &egui::Context) {
             if ui.button(t("dlg.cancel")).clicked() {
                 close = true;
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button(t("fixtures.reload")).on_hover_text(t("fixtures.reload_tip")).clicked() {
+                    reload = true;
+                }
+                if ui.button(t("fixtures.import_file")).on_hover_text(t("fixtures.import_file_tip")).clicked() {
+                    import = true;
+                }
+                if ui.button(t("fixtures.open_folder")).on_hover_text(t("fixtures.open_folder_tip")).clicked() {
+                    crate::library::Library::open_folder();
+                }
+            });
         });
     });
+    if reload {
+        app.library.reload_user();
+        if let Ok(mut s) = app.library.qlc.lock() {
+            *s = None;
+        }
+        app.library.scan_qlc();
+    }
+    if import {
+        import_qxf(app);
+    }
     if let Some(k) = toggle_fav {
         let favs = &mut app.settings.favorite_fixtures;
         if let Some(i) = favs.iter().position(|x| *x == k) {
