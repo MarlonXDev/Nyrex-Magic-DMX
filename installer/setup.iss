@@ -90,11 +90,11 @@ const
   SB_VERT = 1;
   SIF_ALL = 23;
 
-function GetScrollInfo(hWnd: HWND; BarFlag: Integer; var ScrollInfo: TScrollInfo): BOOL;
+function GetScrollInfo(hWnd: HWND; BarFlag: Integer; var ScrollInfo: TScrollInfo): Integer;
   external 'GetScrollInfo@user32.dll stdcall';
 function SetTimer(hWnd: HWND; nIDEvent, uElapse: UINT; lpTimerFunc: LongWord): UINT;
   external 'SetTimer@user32.dll stdcall';
-function KillTimer(hWnd: HWND; uIDEvent: UINT): BOOL;
+function KillTimer(hWnd: HWND; uIDEvent: UINT): Integer;
   external 'KillTimer@user32.dll stdcall';
 
 var
@@ -108,7 +108,7 @@ var
 begin
   Info.cbSize := SizeOf(Info);
   Info.fMask := SIF_ALL;
-  if GetScrollInfo(WizardForm.LicenseMemo.Handle, SB_VERT, Info) and (Info.nMax > Integer(Info.nPage)) then
+  if (GetScrollInfo(WizardForm.LicenseMemo.Handle, SB_VERT, Info) <> 0) and (Info.nMax > Integer(Info.nPage)) then
     Result := Info.nPos + Integer(Info.nPage) >= Info.nMax
   else
     Result := True;
