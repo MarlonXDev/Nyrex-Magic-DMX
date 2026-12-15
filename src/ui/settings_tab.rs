@@ -267,7 +267,21 @@ fn encode(s: &str) -> String {
     o
 }
 
+pub fn open_issue(text: &str, tag: &str) {
+    let mut body = text.to_string();
+    body.push_str("\n### What were you doing?\n\n");
+    while body.len() > 6000 {
+        body.pop();
+    }
+    let url = format!("https://github.com/{REPO}/issues/new?title={}&body={}", encode(&format!("{tag} v{VERSION}: ")), encode(&body));
+    let _ = open::that(url);
+}
+
 pub fn report(app: &App) -> String {
+    crate::crash::scrub(&report_raw(app))
+}
+
+fn report_raw(app: &App) -> String {
     let (_, entries) = diag::snapshot();
     let mut s = String::new();
     s.push_str(&format!("**Nyrex Magic DMX** {VERSION}\nOS: {} {}\n", std::env::consts::OS, std::env::consts::ARCH));
@@ -311,14 +325,11 @@ fn diagnostics(app: &mut App, ui: &mut egui::Ui) {
             ui.ctx().copy_text(report(app));
         }
         if ui.add(theme::primary(t("diag.github"))).on_hover_text(t("diag.github_hint")).clicked() {
-            let mut body = report(app);
-            body.push_str("\n### What happened?\n\n");
-            if body.len() > 6000 {
-                body.truncate(6000);
-            }
-            let url =
-                format!("https://github.com/{REPO}/issues/new?title={}&body={}", encode(&format!("[Bug] v{VERSION}: ")), encode(&body));
-            let _ = open::that(url);
+            open_issue(&report(app), "[Bug]");
+        }
+        if ui.button(t("crash.open_folder")).on_hover_text(t("crash.folder_tip")).clicked() {
+            let _ = std::fs::create_dir_all(crate::crash::dir());
+            let _ = open::that(crate::crash::dir());
         }
         if ui.button(t("diag.open_logs")).clicked() {
             if let Some(dir) = diag::log_file().and_then(|p| p.parent().map(|d| d.to_path_buf())) {

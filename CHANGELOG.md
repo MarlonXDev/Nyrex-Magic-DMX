@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.2] - 2026-12-15
+- New: Show clips can be dragged with the left mouse button onto other tracks
+- New: Select several clips with a frame or Shift+click and move, duplicate or delete them together
+- New: Cut clips at the playhead (Ctrl+K), copy and paste at the playhead, undo and redo in the show
+- New: Fade handles on the clips, a snap line, and a preview of colors, levels and movement inside every clip
+- New: Track headers with target track, eye, lock and renaming by double-click
+- New: Keys on the Show tab for zoom, playhead steps and select all
+- New: Errors are caught and the program keeps running; a crash report without personal data is saved and shown on the next start, ready for a GitHub issue
+- Changed: The clip panel on the Show tab stays open and lists the keys when no clip is selected
+- Changed: Error reports for GitHub leave out folders, user and computer names and network addresses
+- Fix: Moving a clip on the Show tab only selected it
+
 ## [0.4.1] - 2026-12-15
 - Changed: A new MIDI output takes the first MIDI device it finds
 - Fix: A MIDI output without a device showed up as an error and filled the log with warnings; it now shows a hint on its card instead

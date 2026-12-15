@@ -97,6 +97,9 @@ pub struct App {
     changelog: Option<Vec<changelog::Version>>,
     pub report: Option<(String, ImportReport)>,
     pub message: Option<(String, String)>,
+    crash_toast: Option<String>,
+    crash_dialog: Option<(Option<std::path::PathBuf>, String)>,
+    test_crash: bool,
     pending: Option<Pending>,
     allow_close: bool,
     pub conflicts: Vec<Conflict>,
@@ -166,6 +169,9 @@ impl App {
             changelog: None,
             report: None,
             message: None,
+            crash_toast: None,
+            crash_dialog: crate::crash::unseen().map(|(p, t)| (Some(p), t)),
+            test_crash: std::env::var("NMDX_TEST_CRASH").is_ok(),
             pending: None,
             allow_close: false,
             conflicts: Vec::new(),
@@ -1502,8 +1508,12 @@ pub fn changelog_line(ui: &mut egui::Ui, e: &changelog::Entry) {
     });
 }
 
-impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+impl App {
+    fn frame(&mut self, ctx: &egui::Context) {
+        if self.test_crash {
+            self.test_crash = false;
+            panic!("test error from NMDX_TEST_CRASH");
+        }
         if (self.applied_scale - self.settings.ui_scale).abs() > 0.001 || theme::mode() != self.settings.theme.index() {
             self.applied_scale = self.settings.ui_scale;
             theme::set_mode(self.settings.theme.index());
@@ -1569,6 +1579,89 @@ impl eframe::App for App {
         self.dialogs(ctx);
         self.push_project();
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    }
+
+    fn crash_ui(&mut self, ctx: &egui::Context) {
+        if let Some(text) = self.crash_toast.clone() {
+            egui::Area::new(egui::Id::new("crash_toast"))
+                .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-14.0, -34.0))
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    egui::Frame::new()
+                        .fill(theme::CARD())
+                        .stroke(egui::Stroke::new(1.0_f32, theme::RED))
+                        .corner_radius(theme::R)
+                        .inner_margin(egui::Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_max_width(380.0);
+                            ui.label(egui::RichText::new(t("crash.caught_title")).strong().color(theme::STRONG()));
+                            ui.label(egui::RichText::new(t("crash.caught_text")).size(12.0).color(theme::DIM()));
+                            ui.horizontal(|ui| {
+                                if !text.is_empty() && ui.button(t("crash.show")).clicked() {
+                                    self.crash_dialog = Some((None, text.clone()));
+                                }
+                                if ui.button(t("common.close")).clicked() {
+                                    self.crash_toast = None;
+                                }
+                            });
+                        });
+                });
+        }
+        let Some((path, text)) = self.crash_dialog.clone() else { return };
+        let mut close = false;
+        egui::Modal::new(egui::Id::new("crash_dialog")).show(ctx, |ui| {
+            ui.set_width(640.0);
+            ui.heading(if path.is_some() { t("crash.title") } else { t("crash.caught_title") });
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(t("crash.text")).color(theme::DIM()));
+            ui.add_space(8.0);
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(&text).monospace().size(11.0).color(theme::TEXT())).wrap());
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(t("crash.copy")).clicked() {
+                    ui.ctx().copy_text(text.clone());
+                }
+                if ui.add(theme::primary(t("diag.github"))).clicked() {
+                    settings_tab::open_issue(&text, "[Crash]");
+                }
+                if ui.button(t("crash.open_folder")).clicked() {
+                    let _ = std::fs::create_dir_all(crate::crash::dir());
+                    let _ = open::that(crate::crash::dir());
+                }
+                if ui.button(t("common.close")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            if let Some(p) = &path {
+                crate::crash::mark_seen(p);
+            }
+            self.crash_dialog = None;
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        crate::crash::set_context(format!(
+            "Tab: {:?} · {} universes, {} fixtures, {} functions, {} shows",
+            self.tab,
+            self.project.universes.len(),
+            self.project.fixtures.len(),
+            self.project.functions.len(),
+            self.project.shows.len()
+        ));
+        if self.test_crash && std::env::var("NMDX_TEST_CRASH").as_deref() == Ok("hard") {
+            panic!("test crash from NMDX_TEST_CRASH=hard");
+        }
+        if crate::crash::guard(|| self.frame(ctx)).is_none() {
+            self.crash_toast = Some(crate::crash::take_recovered().unwrap_or_default());
+            ctx.request_repaint();
+        }
+        self.crash_ui(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

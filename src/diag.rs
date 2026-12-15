@@ -150,12 +150,3 @@ pub fn clear() {
         l.revision += 1;
     }
 }
-
-pub fn install_panic_hook() {
-    let prev = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let msg = format!("crash: {info}");
-        push(Level::Error, Category::App, msg);
-        prev(info);
-    }));
-}

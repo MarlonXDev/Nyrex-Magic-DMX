@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.2] - 2026-12-15
+- Neu: Show-Clips lassen sich mit der linken Maustaste auf andere Spuren ziehen
+- Neu: Mehrere Clips per Rahmen oder Shift+Klick auswählen und zusammen verschieben, duplizieren oder löschen
+- Neu: Clips am Abspielkopf schneiden (Strg+K), am Abspielkopf kopieren und einfügen, Rückgängig und Wiederholen in der Show
+- Neu: Blend-Griffe an den Clips, eine Einrast-Linie und eine Vorschau von Farben, Pegeln und Bewegung in jedem Clip
+- Neu: Spurköpfe mit Zielspur, Auge, Schloss und Umbenennen per Doppelklick
+- Neu: Tasten im Tab Show für Zoom, Abspielkopf-Schritte und Alles auswählen
+- Neu: Fehler werden abgefangen und das Programm läuft weiter; ein Absturzbericht ohne persönliche Daten wird gespeichert und beim nächsten Start gezeigt, fertig für ein GitHub-Issue
+- Änderung: Die Clip-Leiste im Tab Show bleibt offen und zeigt die Tasten, wenn kein Clip gewählt ist
+- Änderung: Fehlerberichte für GitHub lassen Ordner, Benutzer- und Computernamen und Netzwerkadressen weg
+- Fix: Beim Verschieben eines Clips im Tab Show wurde er nur ausgewählt
+
 ## [0.4.1] - 2026-12-15
 - Änderung: Ein neuer MIDI-Ausgang nimmt das erste gefundene MIDI-Gerät
 - Fix: Ein MIDI-Ausgang ohne Gerät erschien als Fehler und füllte das Protokoll mit Warnungen; jetzt steht stattdessen ein Hinweis an seinem Kasten

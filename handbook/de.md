@@ -374,11 +374,17 @@ Der Tab [Show](tab:show) plant ein ganzes Set im Voraus, auf einer Zeitleiste wi
 
 ### Clips, Blenden und Farben
 
-- Zieh einen Clip, um ihn zu verschieben, zieh seine linke oder rechte Kante, um ihn kürzer oder länger zu machen. Mit **Einrasten** rasten Clips am Anfang, am Abspielkopf und an den Kanten anderer Clips ein.
-- Klick einen Clip an, um ihn unter der Zeitleiste zu bearbeiten: Funktion, Start, Länge, **Einblenden** und **Ausblenden**. Die Schrägen an den Enden eines Clips zeigen die Blenden.
+- Zieh einen Clip mit der linken Maustaste, um ihn zu verschieben, zur Seite in der Zeit und hoch oder runter auf eine andere Spur. Zieh seine linke oder rechte Kante, um ihn kürzer oder länger zu machen. Mit **Einrasten** rasten Clips am Anfang, am Abspielkopf und an den Kanten anderer Clips ein, eine orange Linie zeigt wo.
+- Zieh die kleinen weißen Quadrate oben an den Ecken eines Clips, um **Einblenden** und **Ausblenden** einzustellen; die Schrägen zeigen die Blenden.
+- **Mehrere Clips auswählen**: auf einer freien Stelle ziehen, um einen Rahmen darum zu ziehen, oder Clips einzeln mit Shift+Klick oder Strg+Klick anklicken. Zieh einen davon, um alle zusammen zu verschieben. **Strg+A** wählt alles aus.
+- **Schneiden** (Strg+K) teilt die ausgewählten Clips am Abspielkopf, oder die Clips der gewählten Spur, wenn keiner ausgewählt ist.
+- **Strg+C**, **Strg+X** und **Strg+V** kopieren, ausschneiden und fügen am Abspielkopf auf der gewählten Spur ein. **Strg+Z** macht rückgängig, **Strg+Y** wiederholt, auch über die Knöpfe Rückgängig und Wiederholen.
+- Jeder Clip zeigt, was er macht: Farbeffekte als farbige Blöcke, Lichteffekte als Pegelkurve wie eine Audio-Welle, Movements als Pan- und Tilt-Linien, Szenen und Chaser mit ihren Farben.
+- Die Leiste rechts bearbeitet den angeklickten Clip: Funktion, Start, Länge, Einblenden und Ausblenden. Ist nichts ausgewählt, zeigt sie die Tasten.
 - Ein Farb-Clip hat eine eigene Palette und ein Feld **Eigene Farbe**. Darunter wählst du, welche Lampen die Farbe bekommen.
 - Doppelklick auf einen Clip öffnet seine Funktion im Tab Funktionen.
-- **Entf** entfernt den gewählten Clip, **Strg+D** dupliziert ihn, **Esc** hebt die Auswahl auf.
+- **Entf** entfernt die ausgewählten Clips, **Strg+D** dupliziert sie, **Esc** hebt die Auswahl auf.
+- Im Spurkopf markieren **T1**, **T2** … die Zielspur zum Einfügen und Hinzufügen. Das Auge schaltet eine Spur aus und an, das Schloss schützt sie vor Änderungen, ein Doppelklick auf den Namen benennt sie um, und das X beim Drüberfahren entfernt sie.
 
 ### Eine Show abspielen
 
@@ -412,7 +418,7 @@ Für jeden Kanal berechnet das Programm etwa 44-mal pro Sekunde einen Wert:
 - **Bild hoch / Bild runter**: vorherige oder nächste Konsolen-Seite, **Strg+1 … Strg+5**: Konsolen-Seite 1 bis 5
 - **Strg+E**: Konsole Bearbeiten an oder aus
 - **F2 … F8**: Fixtures, Funktionen, Virtual Console, Simple Desk, Ein- / Ausgänge, Monitor, Show
-- Im Tab Show: **Leertaste** abspielen und pausieren, **Pos1** zurück zum Anfang, **Entf** Clip entfernen, **Strg+D** Clip duplizieren
+- Im Tab Show: **Leertaste** abspielen und pausieren, **Pos1** zurück zum Anfang, **Links / Rechts** Abspielkopf um 1 s (Shift 10 s), **Entf** Clips entfernen, **Strg+D** duplizieren, **Strg+K** am Abspielkopf schneiden, **Strg+C / X / V** kopieren, ausschneiden, einfügen, **Strg+A** alles auswählen, **Strg+Z / Strg+Y** rückgängig und wiederholen, **+ / −** zoomen, `\` ganze Show
 - **F11**: Vollbild
 
 Diese Show-Hotkeys lassen sich unter Einstellungen > Hotkeys ändern. Shows aus älteren Versionen starten mit weniger Hotkeys; **Standard-Hotkeys hinzufügen** ergänzt die fehlenden, ohne schon belegte Tasten anzufassen. Hotkeys sind pausiert, während du in ein Textfeld tippst oder ein Fenster wie dieses offen ist.
@@ -463,6 +469,9 @@ Diese Seite listet Probleme, durch die etwas nicht funktionieren kann: überlapp
 - **Bericht kopieren** kopiert eine Zusammenfassung mit Version, Konflikten und letzten Fehlern.
 - **Auf GitHub melden** öffnet ein neues GitHub-Issue mit dieser Zusammenfassung. Schreib dazu, was passiert ist, und schick es dort ab.
 - **Log-Ordner öffnen** zeigt die Log-Datei.
+- **Absturzberichte öffnen** zeigt die gespeicherten Absturzberichte.
+
+Das Programm ist so gebaut, dass ein Fehler es nicht schließt. Geht trotzdem etwas schief, erscheint unten rechts ein kleiner Hinweis und das Programm läuft weiter. Wird es doch einmal unerwartet beendet, öffnet sich beim nächsten Start ein Fenster mit dem Absturzbericht und den Knöpfen **Bericht kopieren**, **Auf GitHub melden** und **Absturzberichte öffnen**. Der Bericht enthält die Version, was passiert ist und wo im Programm, und die letzten Log-Zeilen. Er enthält nie deinen Computernamen, Benutzernamen, Ordner oder Netzwerkadressen, du kannst ihn also so wie er ist in ein GitHub-Issue stellen.
 
 ### Über
 

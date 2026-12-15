@@ -1014,11 +1014,13 @@ impl Clip {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Track {
     pub name: String,
     #[serde(default)]
     pub mute: bool,
+    #[serde(default)]
+    pub lock: bool,
     #[serde(default)]
     pub clips: Vec<Clip>,
 }

@@ -373,11 +373,17 @@ The [Show](tab:show) tab plans a whole set in advance, on a timeline like in a v
 
 ### Clips, fades and colors
 
-- Drag a clip to move it, drag its left or right edge to make it shorter or longer. With **Snap** on, clips snap to the start, the playhead and the edges of other clips.
-- Click a clip to edit it below the timeline: function, start, length, **fade in** and **fade out**. The slopes at the ends of a clip show the fades.
+- Drag a clip with the left mouse button to move it, sideways in time and up or down onto another track. Drag its left or right edge to make it shorter or longer. With **Snap** on, clips snap to the start, the playhead and the edges of other clips, and an orange line shows where.
+- Drag the small white squares at the top corners of a clip to set **fade in** and **fade out**; the slopes show the fades.
+- **Select several clips**: drag on an empty spot to draw a frame around them, or Shift+click or Ctrl+click clips one by one. Drag one of them to move all together. **Ctrl+A** selects all.
+- **Cut** (Ctrl+K) splits the selected clips at the playhead, or the clips on the selected track if none is selected.
+- **Ctrl+C**, **Ctrl+X** and **Ctrl+V** copy, cut and paste at the playhead on the selected track. **Ctrl+Z** undoes, **Ctrl+Y** redoes, also with the Undo and Redo buttons.
+- Each clip shows what it does: color effects as colored blocks, light effects as a level curve like an audio wave, movements as pan and tilt lines, scenes and chasers with their colors.
+- The panel on the right edits the clicked clip: function, start, length, fade in and fade out. With nothing selected it lists the keys.
 - A color clip has its own palette and an **Own color** field. Below it you choose which lights take the color.
 - Double-click a clip to open its function in the Functions tab.
-- **Delete** removes the selected clip, **Ctrl+D** duplicates it, **Esc** clears the selection.
+- **Delete** removes the selected clips, **Ctrl+D** duplicates them, **Esc** clears the selection.
+- In the track header, **T1**, **T2** … mark the target track for pasting and adding. The eye switches a track off and on, the lock protects it from changes, a double-click on the name renames it, and the X on hover removes it.
 
 ### Playing a show
 
@@ -411,7 +417,7 @@ For every channel the program works out one value, about 44 times per second:
 - **Page Up / Page Down**: previous or next console page, **Ctrl+1 … Ctrl+5**: console page 1 to 5
 - **Ctrl+E**: console edit mode on or off
 - **F2 … F8**: Fixtures, Functions, Virtual Console, Simple Desk, Inputs / Outputs, Monitor, Show
-- On the Show tab: **Space** play and pause, **Home** back to the start, **Delete** remove clip, **Ctrl+D** duplicate clip
+- On the Show tab: **Space** play and pause, **Home** back to the start, **Left / Right** move the playhead by 1 s (Shift 10 s), **Delete** remove clips, **Ctrl+D** duplicate, **Ctrl+K** cut at the playhead, **Ctrl+C / X / V** copy, cut, paste, **Ctrl+A** select all, **Ctrl+Z / Ctrl+Y** undo and redo, **+ / −** zoom, `\` whole show
 - **F11**: full screen
 
 These show hotkeys can be changed in Settings > Hotkeys. Shows made with an older version start with fewer hotkeys; **Add standard hotkeys** adds the missing ones without touching keys you already use. Hotkeys are paused while you type in a text field or while a window like this one is open.
@@ -462,6 +468,9 @@ This page lists problems that can stop something from working: overlapping fixtu
 - **Copy report** copies a summary with version, conflicts and recent errors.
 - **Report on GitHub** opens a new GitHub issue with that summary filled in. Write what happened and submit it there.
 - **Open log folder** shows the log file.
+- **Open crash reports** shows the saved crash reports.
+
+The program is built so that an error does not close it. If something goes wrong anyway, a small note appears at the bottom right and the program keeps running. If it ever closes unexpectedly, a window opens on the next start with the crash report and the buttons **Copy report**, **Report on GitHub** and **Open crash reports**. The report holds the version, what happened and where in the program, and the last log lines. It never contains your computer name, user name, folders or network addresses, so it can be posted in a GitHub issue as it is.
 
 ### About
 

@@ -37,14 +37,14 @@ By default the program looks for a new version on every start and quietly every 
 - **Fixtures.** Generic dimmers, RGB, RGBW, RGBA, RGBWAUV, moving heads, strobes, fog, VRSL movers and static lights, your own fixtures in the program's own `.nmdxf` format (plain JSON, easy to share) or as QLC+ `.qxf` files, and the whole QLC+ library on your PC, grouped by manufacturer with favorites. Every channel type has its own icon and can be changed per fixture.
 - **Scenes, chasers, collections.** Fades in and out, chaser steps with fade and hold in seconds or beats, loop, ping-pong, single shot and random order.
 - **55 effects and an effect gallery.** Ballyhoo, chaos, swing, circle fan, sweeps, waves, crossing beams, spiral, scanner, strobe bursts, a 16-beat build-up, chases, sparkle, fire, rainbow, gradient waves, police and more, with spread across fixtures, BPM sync and a live preview. The gallery shows 45+ ready-made effects with a moving preview and creates one with the fitting fixtures in one click. Effects turn their light on by themselves, so a movement never runs in the dark.
-- **Show timeline.** Plan a set of one, two or three hours like in a video editor: tracks, clips for scenes, chasers, effects and colors, fades, snapping, zoom and scrubbing. The show plays together with the live console.
+- **Show timeline.** Plan a set of one, two or three hours like in a video editor: tracks with mute and lock, clips for scenes, chasers, effects and colors that you drag across time and tracks, fade handles, multi-select, cut, copy and paste, undo, snapping, zoom and scrubbing. Every clip shows a preview of its colors, levels or movement. The show plays together with the live console.
 - **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads, color pickers and cue lists. Every widget can get a hotkey and can be learned to a MIDI pad or fader, an OSC message or a DMX input. Pages are endless: move around with the right mouse button. Edit mode has copy, paste, duplicate, undo and redo.
 - **Presets.** Ready-made rows for brightness, colors, positions, movements and effects, or a complete preset page, built from the fixtures of your show. The last action wins, so presets and effects never block each other.
 - **MIDI controllers.** APC mini, Launchpad, X-Touch or any fader box: switch it on, teach the pads, and they light up while their function runs. A universe can also take MIDI in or send it out, like the MIDI plugin of QLC+.
 - **Outputs and inputs.** Art-Net, E1.31 (sACN, unicast or multicast), OSC, MIDI and loopback, several outputs per universe, as many universes as you need. Inputs can be mixed into a universe. An overview shows every universe, network adapter, MIDI device and loopback line, and whether your controllers are ready.
 - **Live tools.** Simple desk with all 512 faders of a universe, a frame and channel icons for every fixture, typed values in 0–255 or percent and a jump to any channel, a monitor with fixture categories, tap tempo, Grand Master, blackout and stop all.
 - **QLC+ import.** Workspaces (`.qxw`) with universes, fixtures, scenes, chasers, sequences, EFX, RGB matrices, collections and the virtual console. A report shows what was converted and what was skipped.
-- **Errors and conflicts.** One page lists problems that can stop a show from working, such as overlapping fixtures, universes without output or double hotkeys. One click opens a filled-in GitHub issue.
+- **Errors and conflicts.** One page lists problems that can stop a show from working, such as overlapping fixtures, universes without output or double hotkeys. One click opens a filled-in GitHub issue. If the program ever closes unexpectedly, the next start shows a crash report without any personal data, ready to post.
 - **Your look and language.** Light, Dark and Midnight designs. English, with German built in. More languages and a translated handbook can be added as files.
 
 <p align="center">
@@ -86,6 +86,7 @@ HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.
 | `F2` … `F8` | Switch between the tabs |
 | `Space` / `Home` on the Show tab | Play or pause the show / back to the start |
 | `Ctrl` + mouse wheel on the Show tab | Zoom the timeline |
+| `Ctrl+K` / `Ctrl+Z` on the Show tab | Cut at the playhead / undo |
 | `F11` | Full screen |
 | `Ctrl+C` / `Ctrl+V` / `Ctrl+D` / `Ctrl+Z` | Copy, paste, duplicate, undo in the console edit mode |
 | Mouse wheel on a desk fader | Change the value (`Shift` for steps of 10) |

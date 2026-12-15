@@ -2,6 +2,7 @@
 
 mod changelog;
 mod conflicts;
+mod crash;
 mod diag;
 mod effects;
 mod engine;
@@ -94,7 +95,7 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     diag::set_log_file(settings::log_path());
-    diag::install_panic_hook();
+    crash::install();
     i18n::load_extra(&settings::lang_dirs());
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()

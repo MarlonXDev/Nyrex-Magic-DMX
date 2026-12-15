@@ -881,8 +881,8 @@ impl Engine {
                                 }
                             }
                         }
-                        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.tick(&ins)));
-                        if ok.is_err() {
+                        let ok = crate::crash::guard(|| s.tick(&ins));
+                        if ok.is_none() {
                             s.recover();
                         }
                         frame = s.output.clone();
@@ -1099,6 +1099,7 @@ mod tests {
             tracks: vec![Track {
                 name: "T".into(),
                 mute: false,
+                lock: false,
                 clips: vec![Clip { id: 51, function: 10, start: 5.0, duration: 10.0, fade_in: 2.0, fade_out: 0.0, color: None }],
             }],
         });
