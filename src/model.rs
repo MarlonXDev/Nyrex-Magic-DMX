@@ -1,0 +1,786 @@
+use crate::fixtures::{ChannelDef, ChannelKind};
+use serde::{Deserialize, Serialize};
+
+pub const FORMAT_ID: &str = "nyrex-magic-dmx";
+pub const FORMAT_VERSION: u32 = 1;
+pub const FILE_EXT: &str = "nmdx";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum Protocol {
+    #[default]
+    ArtNet,
+    Sacn,
+    Osc,
+    Loopback,
+}
+
+impl Protocol {
+    pub const ALL: [Protocol; 4] = [Protocol::ArtNet, Protocol::Sacn, Protocol::Osc, Protocol::Loopback];
+    pub fn label(self) -> &'static str {
+        match self {
+            Protocol::ArtNet => "Art-Net",
+            Protocol::Sacn => "E1.31 (sACN)",
+            Protocol::Osc => "OSC",
+            Protocol::Loopback => "Loopback",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct OutputCfg {
+    pub enabled: bool,
+    pub protocol: Protocol,
+    pub interface: String,
+    pub target: String,
+    pub port: u16,
+    pub universe: u16,
+    #[serde(default = "default_priority")]
+    pub priority: u8,
+    #[serde(default)]
+    pub multicast: bool,
+    #[serde(default = "default_osc_path")]
+    pub osc_path: String,
+}
+
+fn default_priority() -> u8 {
+    100
+}
+
+fn default_osc_path() -> String {
+    "/{u}/dmx/{c}".into()
+}
+
+impl OutputCfg {
+    pub fn artnet_local(universe: u16) -> Self {
+        Self {
+            enabled: true,
+            protocol: Protocol::ArtNet,
+            interface: "127.0.0.1".into(),
+            target: "127.0.0.1".into(),
+            port: 6454,
+            universe,
+            priority: 100,
+            multicast: false,
+            osc_path: default_osc_path(),
+        }
+    }
+
+    pub fn default_for(protocol: Protocol, universe: u16) -> Self {
+        let mut o = Self::artnet_local(universe);
+        o.protocol = protocol;
+        match protocol {
+            Protocol::ArtNet => {}
+            Protocol::Sacn => {
+                o.port = 5568;
+                o.universe = universe + 1;
+            }
+            Protocol::Osc => {
+                o.port = 9000 + universe;
+            }
+            Protocol::Loopback => {
+                o.port = 0;
+                o.interface.clear();
+                o.target.clear();
+            }
+        }
+        o
+    }
+
+    pub fn summary(&self) -> String {
+        match self.protocol {
+            Protocol::ArtNet => format!("Art-Net {} → {}:{}  U{}", self.interface, self.target, self.port, self.universe),
+            Protocol::Sacn => {
+                if self.multicast {
+                    format!("E1.31 {} → multicast  U{}  P{}", self.interface, self.universe, self.priority)
+                } else {
+                    format!("E1.31 {} → {}  U{}  P{}", self.interface, self.target, self.universe, self.priority)
+                }
+            }
+            Protocol::Osc => format!("OSC → {}:{}  {}", self.target, self.port, self.osc_path),
+            Protocol::Loopback => format!("Loopback line {}", self.universe),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InputCfg {
+    pub enabled: bool,
+    pub protocol: Protocol,
+    pub interface: String,
+    pub port: u16,
+    pub universe: u16,
+    #[serde(default)]
+    pub passthrough: bool,
+}
+
+impl InputCfg {
+    pub fn default_for(protocol: Protocol, universe: u16) -> Self {
+        Self {
+            enabled: false,
+            protocol,
+            interface: "0.0.0.0".into(),
+            port: match protocol {
+                Protocol::ArtNet => 6454,
+                Protocol::Sacn => 5568,
+                Protocol::Osc => 7700 + universe,
+                Protocol::Loopback => 0,
+            },
+            universe,
+            passthrough: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Universe {
+    pub name: String,
+    pub outputs: Vec<OutputCfg>,
+    #[serde(default)]
+    pub input: Option<InputCfg>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Fixture {
+    pub id: u32,
+    pub name: String,
+    pub manufacturer: String,
+    pub model: String,
+    pub mode: String,
+    pub universe: usize,
+    pub address: u16,
+    pub channels: Vec<ChannelDef>,
+}
+
+impl Fixture {
+    pub fn end_address(&self) -> u16 {
+        self.address + self.channels.len() as u16 - 1
+    }
+
+    pub fn find(&self, kind: ChannelKind) -> Option<usize> {
+        self.channels.iter().position(|c| c.kind == kind)
+    }
+
+    pub fn has(&self, kind: ChannelKind) -> bool {
+        self.find(kind).is_some()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneValue {
+    pub fixture: u32,
+    pub channel: u16,
+    pub value: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum RunOrder {
+    #[default]
+    Loop,
+    PingPong,
+    SingleShot,
+    Random,
+}
+
+impl RunOrder {
+    pub const ALL: [RunOrder; 4] = [RunOrder::Loop, RunOrder::PingPong, RunOrder::SingleShot, RunOrder::Random];
+    pub fn key(self) -> &'static str {
+        match self {
+            RunOrder::Loop => "order.loop",
+            RunOrder::PingPong => "order.pingpong",
+            RunOrder::SingleShot => "order.single",
+            RunOrder::Random => "order.random",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ChaserStep {
+    pub function: u32,
+    pub fade: f32,
+    pub hold: f32,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum EffectKind {
+    #[default]
+    Pulse,
+    Saw,
+    RampDown,
+    Blink,
+    Strobe,
+    Chase,
+    BounceChase,
+    Flicker,
+    Sparkle,
+    Fire,
+    Lightning,
+    Breathe,
+    Rainbow,
+    ColorFade,
+    ColorChase,
+    Police,
+    ColorStrobe,
+    RandomColor,
+    Circle,
+    Eight,
+    LineHorizontal,
+    LineVertical,
+    Square,
+    Diamond,
+    Fan,
+    RandomMove,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectGroup {
+    Intensity,
+    Color,
+    Movement,
+}
+
+impl EffectKind {
+    pub const ALL: [EffectKind; 26] = [
+        EffectKind::Pulse,
+        EffectKind::Saw,
+        EffectKind::RampDown,
+        EffectKind::Blink,
+        EffectKind::Strobe,
+        EffectKind::Chase,
+        EffectKind::BounceChase,
+        EffectKind::Flicker,
+        EffectKind::Sparkle,
+        EffectKind::Fire,
+        EffectKind::Lightning,
+        EffectKind::Breathe,
+        EffectKind::Rainbow,
+        EffectKind::ColorFade,
+        EffectKind::ColorChase,
+        EffectKind::Police,
+        EffectKind::ColorStrobe,
+        EffectKind::RandomColor,
+        EffectKind::Circle,
+        EffectKind::Eight,
+        EffectKind::LineHorizontal,
+        EffectKind::LineVertical,
+        EffectKind::Square,
+        EffectKind::Diamond,
+        EffectKind::Fan,
+        EffectKind::RandomMove,
+    ];
+
+    pub fn group(self) -> EffectGroup {
+        use EffectKind::*;
+        match self {
+            Pulse | Saw | RampDown | Blink | Strobe | Chase | BounceChase | Flicker | Sparkle | Fire | Lightning | Breathe => {
+                EffectGroup::Intensity
+            }
+            Rainbow | ColorFade | ColorChase | Police | ColorStrobe | RandomColor => EffectGroup::Color,
+            _ => EffectGroup::Movement,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        use EffectKind::*;
+        match self {
+            Pulse => "fx.pulse",
+            Saw => "fx.saw",
+            RampDown => "fx.ramp_down",
+            Blink => "fx.blink",
+            Strobe => "fx.strobe",
+            Chase => "fx.chase",
+            BounceChase => "fx.bounce_chase",
+            Flicker => "fx.flicker",
+            Sparkle => "fx.sparkle",
+            Fire => "fx.fire",
+            Lightning => "fx.lightning",
+            Breathe => "fx.breathe",
+            Rainbow => "fx.rainbow",
+            ColorFade => "fx.color_fade",
+            ColorChase => "fx.color_chase",
+            Police => "fx.police",
+            ColorStrobe => "fx.color_strobe",
+            RandomColor => "fx.random_color",
+            Circle => "fx.circle",
+            Eight => "fx.eight",
+            LineHorizontal => "fx.line_h",
+            LineVertical => "fx.line_v",
+            Square => "fx.square",
+            Diamond => "fx.diamond",
+            Fan => "fx.fan",
+            RandomMove => "fx.random_move",
+        }
+    }
+
+    pub fn default_speed(self) -> f32 {
+        use EffectKind::*;
+        match self {
+            Strobe | ColorStrobe => 8.0,
+            Flicker | Sparkle | Fire => 6.0,
+            Lightning => 0.5,
+            Breathe => 0.25,
+            Rainbow | ColorFade => 0.2,
+            Circle | Eight | LineHorizontal | LineVertical | Square | Diamond | Fan | RandomMove => 0.25,
+            _ => 1.0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EffectParams {
+    pub kind: EffectKind,
+    pub fixtures: Vec<u32>,
+    pub speed: f32,
+    #[serde(default)]
+    pub bpm_sync: bool,
+    #[serde(default = "one")]
+    pub beats: f32,
+    pub spread: f32,
+    #[serde(default)]
+    pub reverse: bool,
+    pub size: f32,
+    pub center_x: f32,
+    pub center_y: f32,
+    pub color_a: [u8; 3],
+    pub color_b: [u8; 3],
+    #[serde(default = "one")]
+    pub width: f32,
+    #[serde(default = "yes")]
+    pub open_dimmer: bool,
+    #[serde(default)]
+    pub use_white: bool,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl EffectParams {
+    pub fn new(kind: EffectKind) -> Self {
+        Self {
+            kind,
+            fixtures: Vec::new(),
+            speed: kind.default_speed(),
+            bpm_sync: false,
+            beats: 4.0,
+            spread: 1.0,
+            reverse: false,
+            size: 0.5,
+            center_x: 0.5,
+            center_y: 0.5,
+            color_a: if kind.group() == EffectGroup::Intensity { [255, 255, 255] } else { [255, 40, 160] },
+            color_b: [30, 120, 255],
+            width: 0.3,
+            open_dimmer: true,
+            use_white: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum FunctionBody {
+    Scene {
+        values: Vec<SceneValue>,
+    },
+    Chaser {
+        steps: Vec<ChaserStep>,
+        order: RunOrder,
+        #[serde(default)]
+        bpm_mode: bool,
+    },
+    Effect(EffectParams),
+    Collection {
+        members: Vec<u32>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FunctionType {
+    Scene,
+    Chaser,
+    Effect,
+    Collection,
+}
+
+impl FunctionType {
+    pub const ALL: [FunctionType; 4] = [FunctionType::Scene, FunctionType::Chaser, FunctionType::Effect, FunctionType::Collection];
+    pub fn key(self) -> &'static str {
+        match self {
+            FunctionType::Scene => "ftype.scene",
+            FunctionType::Chaser => "ftype.chaser",
+            FunctionType::Effect => "ftype.effect",
+            FunctionType::Collection => "ftype.collection",
+        }
+    }
+    pub fn icon(self) -> &'static str {
+        match self {
+            FunctionType::Scene => "SC",
+            FunctionType::Chaser => "CH",
+            FunctionType::Effect => "FX",
+            FunctionType::Collection => "CO",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Function {
+    pub id: u32,
+    pub name: String,
+    pub fade_in: f32,
+    pub fade_out: f32,
+    pub body: FunctionBody,
+}
+
+impl Function {
+    pub fn ftype(&self) -> FunctionType {
+        match self.body {
+            FunctionBody::Scene { .. } => FunctionType::Scene,
+            FunctionBody::Chaser { .. } => FunctionType::Chaser,
+            FunctionBody::Effect(_) => FunctionType::Effect,
+            FunctionBody::Collection { .. } => FunctionType::Collection,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Hotkey {
+    pub key: String,
+    #[serde(default)]
+    pub ctrl: bool,
+    #[serde(default)]
+    pub shift: bool,
+    #[serde(default)]
+    pub alt: bool,
+}
+
+impl Hotkey {
+    pub fn label(&self) -> String {
+        let mut s = String::new();
+        if self.ctrl {
+            s.push_str("Ctrl+");
+        }
+        if self.alt {
+            s.push_str("Alt+");
+        }
+        if self.shift {
+            s.push_str("Shift+");
+        }
+        s.push_str(&self.key);
+        s
+    }
+
+    pub fn parse(text: &str) -> Option<Hotkey> {
+        let mut h = Hotkey::default();
+        for part in text.split('+').map(|p| p.trim()).filter(|p| !p.is_empty()) {
+            match part.to_ascii_lowercase().as_str() {
+                "ctrl" | "control" | "meta" => h.ctrl = true,
+                "shift" => h.shift = true,
+                "alt" => h.alt = true,
+                _ => {
+                    let k = egui::Key::from_name(part).or_else(|| egui::Key::from_name(&part.to_ascii_uppercase()))?;
+                    h.key = k.name().to_string();
+                }
+            }
+        }
+        if h.key.is_empty() {
+            None
+        } else {
+            Some(h)
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ExtInput {
+    Osc(String),
+    Dmx { universe: usize, channel: u16 },
+}
+
+impl ExtInput {
+    pub fn label(&self) -> String {
+        match self {
+            ExtInput::Osc(p) => format!("OSC {p}"),
+            ExtInput::Dmx { universe, channel } => format!("DMX U{} Ch{}", universe + 1, channel),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ButtonAction {
+    #[default]
+    Toggle,
+    Flash,
+    Blackout,
+    StopAll,
+    TapTempo,
+    NextStep,
+    PrevStep,
+}
+
+impl ButtonAction {
+    pub const ALL: [ButtonAction; 7] = [
+        ButtonAction::Toggle,
+        ButtonAction::Flash,
+        ButtonAction::Blackout,
+        ButtonAction::StopAll,
+        ButtonAction::TapTempo,
+        ButtonAction::NextStep,
+        ButtonAction::PrevStep,
+    ];
+    pub fn key(self) -> &'static str {
+        match self {
+            ButtonAction::Toggle => "action.toggle",
+            ButtonAction::Flash => "action.flash",
+            ButtonAction::Blackout => "action.blackout",
+            ButtonAction::StopAll => "action.stop_all",
+            ButtonAction::TapTempo => "action.tap",
+            ButtonAction::NextStep => "action.next",
+            ButtonAction::PrevStep => "action.prev",
+        }
+    }
+    pub fn needs_function(self) -> bool {
+        matches!(self, ButtonAction::Toggle | ButtonAction::Flash | ButtonAction::NextStep | ButtonAction::PrevStep)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum SliderMode {
+    Level { channels: Vec<(u32, u16)> },
+    Playback { function: Option<u32> },
+    GrandMaster,
+    Bpm,
+    EffectSpeed { function: Option<u32> },
+}
+
+impl SliderMode {
+    pub fn key(&self) -> &'static str {
+        match self {
+            SliderMode::Level { .. } => "slider.level",
+            SliderMode::Playback { .. } => "slider.playback",
+            SliderMode::GrandMaster => "slider.gm",
+            SliderMode::Bpm => "slider.bpm",
+            SliderMode::EffectSpeed { .. } => "slider.speed",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum WidgetKind {
+    Button { action: ButtonAction, function: Option<u32> },
+    Slider { mode: SliderMode, value: u8 },
+    XyPad { fixtures: Vec<u32>, x: f32, y: f32 },
+    ColorPicker { fixtures: Vec<u32>, color: [u8; 3] },
+    CueList { chaser: Option<u32> },
+    Label,
+}
+
+impl WidgetKind {
+    pub fn key(&self) -> &'static str {
+        match self {
+            WidgetKind::Button { .. } => "widget.button",
+            WidgetKind::Slider { .. } => "widget.slider",
+            WidgetKind::XyPad { .. } => "widget.xypad",
+            WidgetKind::ColorPicker { .. } => "widget.color",
+            WidgetKind::CueList { .. } => "widget.cuelist",
+            WidgetKind::Label => "widget.label",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Widget {
+    pub id: u32,
+    pub caption: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    #[serde(default)]
+    pub color: Option<[u8; 3]>,
+    #[serde(default)]
+    pub hotkey: Option<Hotkey>,
+    #[serde(default)]
+    pub input: Option<ExtInput>,
+    pub kind: WidgetKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConsolePage {
+    pub name: String,
+    pub widgets: Vec<Widget>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VirtualConsole {
+    pub pages: Vec<ConsolePage>,
+    #[serde(default = "grid")]
+    pub grid: f32,
+}
+
+fn grid() -> f32 {
+    10.0
+}
+
+impl Default for VirtualConsole {
+    fn default() -> Self {
+        Self { pages: vec![ConsolePage { name: "Page 1".into(), widgets: Vec::new() }], grid: 10.0 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum GlobalAction {
+    #[default]
+    Blackout,
+    StopAll,
+    TapTempo,
+    NextPage,
+    PrevPage,
+    GrandMasterUp,
+    GrandMasterDown,
+}
+
+impl GlobalAction {
+    pub const ALL: [GlobalAction; 7] = [
+        GlobalAction::Blackout,
+        GlobalAction::StopAll,
+        GlobalAction::TapTempo,
+        GlobalAction::NextPage,
+        GlobalAction::PrevPage,
+        GlobalAction::GrandMasterUp,
+        GlobalAction::GrandMasterDown,
+    ];
+    pub fn key(self) -> &'static str {
+        match self {
+            GlobalAction::Blackout => "action.blackout",
+            GlobalAction::StopAll => "action.stop_all",
+            GlobalAction::TapTempo => "action.tap",
+            GlobalAction::NextPage => "action.next_page",
+            GlobalAction::PrevPage => "action.prev_page",
+            GlobalAction::GrandMasterUp => "action.gm_up",
+            GlobalAction::GrandMasterDown => "action.gm_down",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GlobalHotkey {
+    pub action: GlobalAction,
+    pub hotkey: Hotkey,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Project {
+    pub format: String,
+    pub format_version: u32,
+    pub name: String,
+    pub universes: Vec<Universe>,
+    pub fixtures: Vec<Fixture>,
+    pub functions: Vec<Function>,
+    pub console: VirtualConsole,
+    #[serde(default)]
+    pub hotkeys: Vec<GlobalHotkey>,
+    #[serde(default = "bpm")]
+    pub bpm: f32,
+    #[serde(default)]
+    pub next_id: u32,
+}
+
+fn bpm() -> f32 {
+    128.0
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        let mut universes = Vec::new();
+        for i in 0..4u16 {
+            let mut out = OutputCfg::artnet_local(i);
+            out.enabled = i == 0;
+            universes.push(Universe { name: format!("Universe {}", i + 1), outputs: vec![out], input: None });
+        }
+        Self {
+            format: FORMAT_ID.into(),
+            format_version: FORMAT_VERSION,
+            name: "Untitled".into(),
+            universes,
+            fixtures: Vec::new(),
+            functions: Vec::new(),
+            console: VirtualConsole::default(),
+            hotkeys: vec![
+                GlobalHotkey { action: GlobalAction::Blackout, hotkey: Hotkey { key: "B".into(), ctrl: true, ..Default::default() } },
+                GlobalHotkey { action: GlobalAction::StopAll, hotkey: Hotkey { key: "Escape".into(), shift: true, ..Default::default() } },
+                GlobalHotkey { action: GlobalAction::TapTempo, hotkey: Hotkey { key: "T".into(), ctrl: true, ..Default::default() } },
+                GlobalHotkey { action: GlobalAction::NextPage, hotkey: Hotkey { key: "PageDown".into(), ..Default::default() } },
+                GlobalHotkey { action: GlobalAction::PrevPage, hotkey: Hotkey { key: "PageUp".into(), ..Default::default() } },
+            ],
+            bpm: 128.0,
+            next_id: 1,
+        }
+    }
+}
+
+impl Project {
+    pub fn alloc_id(&mut self) -> u32 {
+        let max = self
+            .fixtures
+            .iter()
+            .map(|f| f.id)
+            .chain(self.functions.iter().map(|f| f.id))
+            .chain(self.console.pages.iter().flat_map(|p| p.widgets.iter().map(|w| w.id)))
+            .max()
+            .unwrap_or(0);
+        self.next_id = self.next_id.max(max + 1);
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    pub fn fixture(&self, id: u32) -> Option<&Fixture> {
+        self.fixtures.iter().find(|f| f.id == id)
+    }
+
+    pub fn function(&self, id: u32) -> Option<&Function> {
+        self.functions.iter().find(|f| f.id == id)
+    }
+
+    pub fn function_mut(&mut self, id: u32) -> Option<&mut Function> {
+        self.functions.iter_mut().find(|f| f.id == id)
+    }
+
+    pub fn next_free_address(&self, universe: usize, count: u16) -> Option<u16> {
+        let mut used = [false; 513];
+        for f in self.fixtures.iter().filter(|f| f.universe == universe) {
+            for a in f.address..=f.end_address().min(512) {
+                used[a as usize] = true;
+            }
+        }
+        let mut start = 1u16;
+        while start as u32 + count as u32 - 1 <= 512 {
+            let end = start + count - 1;
+            match (start..=end).find(|a| used[*a as usize]) {
+                Some(hit) => start = hit + 1,
+                None => return Some(start),
+            }
+        }
+        None
+    }
+
+    pub fn to_json(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self).map_err(|e| e.to_string())
+    }
+
+    pub fn from_json(text: &str) -> Result<Project, String> {
+        let p: Project = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if p.format != FORMAT_ID {
+            return Err(format!("not a Nyrex Magic DMX file (format '{}')", p.format));
+        }
+        if p.format_version > FORMAT_VERSION {
+            return Err(format!("file was saved by a newer version (format {}), please update the program", p.format_version));
+        }
+        Ok(p)
+    }
+}

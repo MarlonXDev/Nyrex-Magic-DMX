@@ -1,0 +1,851 @@
+use crate::effects;
+use crate::fixtures::ChannelKind;
+use crate::io::{ControlEvent, InputManager, OutputManager, SharedInput};
+use crate::model::{EffectGroup, FunctionBody, Project, RunOrder, SceneValue};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Default)]
+struct FixtureIndex {
+    universe: usize,
+    base: usize,
+    len: usize,
+    dimmers: Vec<usize>,
+    red: Option<usize>,
+    green: Option<usize>,
+    blue: Option<usize>,
+    white: Option<usize>,
+    pan: Option<usize>,
+    pan_fine: Option<usize>,
+    tilt: Option<usize>,
+    tilt_fine: Option<usize>,
+}
+
+struct Compiled {
+    project: Arc<Project>,
+    fixtures: HashMap<u32, FixtureIndex>,
+    htp: Vec<[bool; 512]>,
+}
+
+impl Compiled {
+    fn new(project: Arc<Project>) -> Self {
+        let mut htp = vec![[true; 512]; project.universes.len()];
+        let mut fixtures = HashMap::new();
+        for f in &project.fixtures {
+            if f.universe >= project.universes.len() || f.address == 0 {
+                continue;
+            }
+            let base = f.address as usize - 1;
+            let mut idx = FixtureIndex { universe: f.universe, base, len: f.channels.len(), ..Default::default() };
+            for (i, c) in f.channels.iter().enumerate() {
+                if base + i < 512 {
+                    htp[f.universe][base + i] = c.kind.is_htp() || c.kind == ChannelKind::Generic && f.channels.len() == 1;
+                }
+                match c.kind {
+                    ChannelKind::Dimmer => idx.dimmers.push(i),
+                    ChannelKind::Red => idx.red = idx.red.or(Some(i)),
+                    ChannelKind::Green => idx.green = idx.green.or(Some(i)),
+                    ChannelKind::Blue => idx.blue = idx.blue.or(Some(i)),
+                    ChannelKind::White => idx.white = idx.white.or(Some(i)),
+                    ChannelKind::Pan => idx.pan = idx.pan.or(Some(i)),
+                    ChannelKind::PanFine => idx.pan_fine = idx.pan_fine.or(Some(i)),
+                    ChannelKind::Tilt => idx.tilt = idx.tilt.or(Some(i)),
+                    ChannelKind::TiltFine => idx.tilt_fine = idx.tilt_fine.or(Some(i)),
+                    _ => {}
+                }
+            }
+            fixtures.insert(f.id, idx);
+        }
+        Self { project, fixtures, htp }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum RunState {
+    On,
+    Releasing { from: f32, since: f64 },
+}
+
+#[derive(Clone, Debug)]
+struct Run {
+    fid: u32,
+    order: u64,
+    start: f64,
+    state: RunState,
+    level: f32,
+    parent: Option<u32>,
+    flash: bool,
+    step: usize,
+    prev_step: Option<usize>,
+    step_start: f64,
+    dir: i32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RunInfo {
+    pub fid: u32,
+    pub releasing: bool,
+}
+
+pub struct Shared {
+    compiled: Option<Compiled>,
+    runs: Vec<Run>,
+    order: u64,
+    programmer: Vec<[i16; 512]>,
+    pub grand_master: f32,
+    pub blackout: bool,
+    pub bpm: f32,
+    taps: Vec<f64>,
+    beat_origin: f64,
+    intensity: HashMap<u32, f32>,
+    speed_mul: HashMap<u32, f32>,
+    pub output: Vec<[u8; 512]>,
+    pub fps: f32,
+    pub rate: f32,
+    pub osc_control_port: Option<u16>,
+    pub sent_packets: u64,
+    pub active_outputs: usize,
+    pub input_packets: u64,
+    origin: Instant,
+    loopback: Vec<[u8; 512]>,
+    rng: u64,
+}
+
+impl Shared {
+    pub fn time(&self) -> f64 {
+        self.origin.elapsed().as_secs_f64()
+    }
+
+    pub fn beat_phase(&self) -> f64 {
+        let t = self.time();
+        ((t - self.beat_origin) * self.bpm as f64 / 60.0).max(0.0)
+    }
+
+    fn rand(&mut self) -> u64 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        self.rng
+    }
+
+    fn function_body(&self, fid: u32) -> Option<(f32, f32, FunctionBody)> {
+        let c = self.compiled.as_ref()?;
+        let f = c.project.function(fid)?;
+        Some((f.fade_in, f.fade_out, f.body.clone()))
+    }
+
+    pub fn is_running(&self, fid: u32) -> bool {
+        self.runs.iter().any(|r| r.fid == fid && matches!(r.state, RunState::On))
+    }
+
+    pub fn start(&mut self, fid: u32) {
+        self.start_inner(fid, None, false, 0);
+    }
+
+    fn start_inner(&mut self, fid: u32, parent: Option<u32>, flash: bool, depth: u8) {
+        if depth > 8 {
+            return;
+        }
+        let Some((_, _, body)) = self.function_body(fid) else { return };
+        let t = self.time();
+        self.order += 1;
+        let order = self.order;
+        if let Some(r) = self.runs.iter_mut().find(|r| r.fid == fid) {
+            if let RunState::Releasing { .. } = r.state {
+                r.state = RunState::On;
+                r.start = t;
+            }
+            r.order = order;
+            r.flash = flash;
+            r.parent = parent.or(r.parent);
+        } else {
+            let first = match &body {
+                FunctionBody::Chaser { steps, order: ro, .. } if *ro == RunOrder::Random && !steps.is_empty() => {
+                    (self.rand() % steps.len() as u64) as usize
+                }
+                _ => 0,
+            };
+            self.runs.push(Run {
+                fid,
+                order,
+                start: t,
+                state: RunState::On,
+                level: if flash { 1.0 } else { 0.0 },
+                parent,
+                flash,
+                step: first,
+                prev_step: None,
+                step_start: t,
+                dir: 1,
+            });
+        }
+        if let FunctionBody::Collection { members } = body {
+            for m in members {
+                if m != fid {
+                    self.start_inner(m, Some(fid), flash, depth + 1);
+                }
+            }
+        }
+    }
+
+    pub fn stop(&mut self, fid: u32) {
+        self.stop_inner(fid, false, 0);
+    }
+
+    fn stop_inner(&mut self, fid: u32, instant: bool, depth: u8) {
+        if depth > 8 {
+            return;
+        }
+        let t = self.time();
+        let fade_out = self.function_body(fid).map(|f| f.1).unwrap_or(0.0);
+        for r in self.runs.iter_mut().filter(|r| r.fid == fid) {
+            if instant || fade_out <= 0.0 || r.flash {
+                r.level = 0.0;
+                r.state = RunState::Releasing { from: 0.0, since: t };
+            } else if r.state == RunState::On {
+                r.state = RunState::Releasing { from: r.level, since: t };
+            }
+        }
+        let children: Vec<u32> = self.runs.iter().filter(|r| r.parent == Some(fid)).map(|r| r.fid).collect();
+        for c in children {
+            self.stop_inner(c, instant, depth + 1);
+        }
+    }
+
+    pub fn toggle(&mut self, fid: u32) {
+        if self.is_running(fid) {
+            self.stop(fid);
+        } else {
+            self.start(fid);
+        }
+    }
+
+    pub fn flash(&mut self, fid: u32, on: bool) {
+        if on {
+            self.start_inner(fid, None, true, 0);
+        } else {
+            self.stop_inner(fid, true, 0);
+        }
+    }
+
+    pub fn stop_all(&mut self) {
+        let ids: Vec<u32> = self.runs.iter().map(|r| r.fid).collect();
+        for id in ids {
+            self.stop(id);
+        }
+    }
+
+    pub fn set_intensity(&mut self, fid: u32, v: f32) {
+        self.intensity.insert(fid, v.clamp(0.0, 1.0));
+    }
+
+    pub fn set_speed(&mut self, fid: u32, v: f32) {
+        self.speed_mul.insert(fid, v.clamp(0.05, 8.0));
+    }
+
+    pub fn step(&mut self, fid: u32, delta: i32) {
+        let t = self.time();
+        let Some((_, _, FunctionBody::Chaser { steps, .. })) = self.function_body(fid) else { return };
+        if steps.is_empty() {
+            return;
+        }
+        if !self.is_running(fid) {
+            self.start(fid);
+            return;
+        }
+        let n = steps.len() as i32;
+        if let Some(r) = self.runs.iter_mut().find(|r| r.fid == fid) {
+            r.prev_step = Some(r.step);
+            r.step = ((r.step as i32 + delta).rem_euclid(n)) as usize;
+            r.step_start = t;
+        }
+    }
+
+    pub fn goto_step(&mut self, fid: u32, step: usize) {
+        if !self.is_running(fid) {
+            self.start(fid);
+        }
+        let t = self.time();
+        if let Some(r) = self.runs.iter_mut().find(|r| r.fid == fid) {
+            r.prev_step = Some(r.step);
+            r.step = step;
+            r.step_start = t;
+        }
+    }
+
+    pub fn set_programmer(&mut self, universe: usize, channel: usize, value: Option<u8>) {
+        if universe >= self.programmer.len() || channel >= 512 {
+            return;
+        }
+        self.programmer[universe][channel] = value.map(|v| v as i16).unwrap_or(-1);
+    }
+
+    pub fn programmer(&self, universe: usize, channel: usize) -> Option<u8> {
+        let v = *self.programmer.get(universe)?.get(channel)?;
+        (v >= 0).then_some(v as u8)
+    }
+
+    pub fn clear_programmer(&mut self, universe: Option<usize>) {
+        for (i, u) in self.programmer.iter_mut().enumerate() {
+            if universe.is_none() || universe == Some(i) {
+                *u = [-1; 512];
+            }
+        }
+    }
+
+    pub fn tap(&mut self) {
+        let t = self.time();
+        if self.taps.last().map(|l| t - l > 2.0).unwrap_or(false) {
+            self.taps.clear();
+        }
+        self.taps.push(t);
+        if self.taps.len() > 5 {
+            self.taps.remove(0);
+        }
+        if self.taps.len() >= 2 {
+            let span = self.taps.last().unwrap() - self.taps.first().unwrap();
+            let avg = span / (self.taps.len() - 1) as f64;
+            if avg > 0.1 {
+                self.bpm = (60.0 / avg).clamp(30.0, 300.0) as f32;
+            }
+        }
+        self.beat_origin = t;
+    }
+
+    pub fn running(&self) -> Vec<RunInfo> {
+        self.runs.iter().map(|r| RunInfo { fid: r.fid, releasing: matches!(r.state, RunState::Releasing { .. }) }).collect()
+    }
+
+    pub fn current_step(&self, fid: u32) -> Option<usize> {
+        self.runs.iter().find(|r| r.fid == fid && r.state == RunState::On).map(|r| r.step)
+    }
+
+    fn set_project(&mut self, p: Arc<Project>) {
+        let n = p.universes.len();
+        self.programmer.resize(n, [-1; 512]);
+        self.output.resize(n, [0; 512]);
+        let alive: Vec<u32> = p.functions.iter().map(|f| f.id).collect();
+        self.runs.retain(|r| alive.contains(&r.fid));
+        self.compiled = Some(Compiled::new(p));
+    }
+
+    pub(crate) fn tick(&mut self, inputs: &[Option<[u8; 512]>]) {
+        let t = self.time();
+        let Some(compiled) = self.compiled.take() else { return };
+        let project = compiled.project.clone();
+        let nu = project.universes.len();
+        let mut out = vec![[0f32; 512]; nu];
+        for r in self.runs.iter_mut() {
+            let (fi, fo) = project.function(r.fid).map(|f| (f.fade_in, f.fade_out)).unwrap_or((0.0, 0.0));
+            match r.state {
+                RunState::On => {
+                    r.level = if r.flash || fi <= 0.0 { 1.0 } else { (((t - r.start) / fi as f64) as f32).clamp(r.level, 1.0) };
+                }
+                RunState::Releasing { from, since } => {
+                    r.level = if fo <= 0.0 { 0.0 } else { from * (1.0 - ((t - since) / fo as f64) as f32).max(0.0) };
+                }
+            }
+        }
+        self.runs.retain(|r| !(matches!(r.state, RunState::Releasing { .. }) && r.level <= 0.0));
+        self.runs.sort_by_key(|r| r.order);
+        let beat = ((t - self.beat_origin) * self.bpm as f64 / 60.0).max(0.0);
+        let bpm = self.bpm.max(1.0);
+        let mut finished = Vec::new();
+        let mut rand_steps = Vec::new();
+        for ri in 0..self.runs.len() {
+            let r = self.runs[ri].clone();
+            let Some(func) = project.function(r.fid) else { continue };
+            let gain = self.intensity.get(&r.fid).copied().unwrap_or(1.0);
+            let level = r.level;
+            match &func.body {
+                FunctionBody::Scene { values } => {
+                    write_scene(&compiled, &mut out, values, level, gain, None, 1.0);
+                }
+                FunctionBody::Chaser { steps, order, bpm_mode } => {
+                    if steps.is_empty() {
+                        continue;
+                    }
+                    let scale = if *bpm_mode { 60.0 / bpm } else { 1.0 };
+                    let cur = r.step.min(steps.len() - 1);
+                    let st = &steps[cur];
+                    let elapsed = (t - r.step_start) as f32;
+                    let fade = st.fade.max(0.0) * scale;
+                    let dur = fade + st.hold.max(0.0) * scale;
+                    let a = if fade > 0.0 { (elapsed / fade).clamp(0.0, 1.0) } else { 1.0 };
+                    let cur_vals = scene_values(&project, st.function);
+                    let prev_vals = r.prev_step.and_then(|p| steps.get(p)).map(|s| scene_values(&project, s.function));
+                    match prev_vals {
+                        Some(pv) if a < 1.0 => write_scene(&compiled, &mut out, &cur_vals, level, gain, Some(&pv), a),
+                        _ => write_scene(&compiled, &mut out, &cur_vals, level, gain, None, 1.0),
+                    }
+                    if r.state == RunState::On && dur > 0.0 && elapsed >= dur {
+                        let n = steps.len();
+                        let run = &mut self.runs[ri];
+                        run.prev_step = Some(cur);
+                        run.step_start = t;
+                        match order {
+                            RunOrder::Loop => run.step = (cur + 1) % n,
+                            RunOrder::SingleShot => {
+                                if cur + 1 >= n {
+                                    finished.push(r.fid);
+                                    run.prev_step = None;
+                                } else {
+                                    run.step = cur + 1;
+                                }
+                            }
+                            RunOrder::PingPong => {
+                                if n == 1 {
+                                    run.step = 0;
+                                } else {
+                                    let mut d = run.dir;
+                                    let next = cur as i32 + d;
+                                    if next < 0 || next >= n as i32 {
+                                        d = -d;
+                                    }
+                                    run.dir = d;
+                                    run.step = (cur as i32 + d).clamp(0, n as i32 - 1) as usize;
+                                }
+                            }
+                            RunOrder::Random => rand_steps.push((ri, n, cur)),
+                        }
+                    }
+                }
+                FunctionBody::Effect(p) => {
+                    let phase = if p.bpm_sync {
+                        beat / p.beats.max(0.0625) as f64 * self.speed_mul.get(&r.fid).copied().unwrap_or(1.0) as f64
+                    } else {
+                        (t - r.start) * p.speed as f64 * self.speed_mul.get(&r.fid).copied().unwrap_or(1.0) as f64
+                    };
+                    let n = p.fixtures.len();
+                    for (i, fid) in p.fixtures.iter().enumerate() {
+                        let Some(fx) = compiled.fixtures.get(fid) else { continue };
+                        let s = effects::sample(p, phase, i, n);
+                        write_sample(fx, &mut out, s, p, level, gain);
+                    }
+                }
+                FunctionBody::Collection { .. } => {}
+            }
+        }
+        for (ri, n, cur) in rand_steps {
+            let mut next = (self.rand() % n as u64) as usize;
+            if n > 1 && next == cur {
+                next = (next + 1) % n;
+            }
+            self.runs[ri].step = next;
+        }
+        for f in finished {
+            self.stop(f);
+        }
+        for (u, inp) in inputs.iter().enumerate() {
+            if let (Some(d), Some(o)) = (inp, out.get_mut(u)) {
+                for c in 0..512 {
+                    o[c] = o[c].max(d[c] as f32);
+                }
+            }
+        }
+        for u in 0..nu {
+            for c in 0..512 {
+                let p = self.programmer[u][c];
+                if p >= 0 {
+                    out[u][c] = p as f32;
+                }
+            }
+        }
+        let gm = self.grand_master.clamp(0.0, 1.0);
+        for u in 0..nu {
+            for c in 0..512 {
+                if compiled.htp[u][c] {
+                    if self.blackout {
+                        out[u][c] = 0.0;
+                    } else {
+                        out[u][c] *= gm;
+                    }
+                }
+            }
+        }
+        self.output.resize(nu, [0; 512]);
+        for u in 0..nu {
+            for c in 0..512 {
+                self.output[u][c] = out[u][c].round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        self.compiled = Some(compiled);
+    }
+}
+
+fn scene_values(project: &Project, fid: u32) -> Vec<SceneValue> {
+    match project.function(fid).map(|f| &f.body) {
+        Some(FunctionBody::Scene { values }) => values.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn write_scene(c: &Compiled, out: &mut [[f32; 512]], values: &[SceneValue], level: f32, gain: f32, from: Option<&[SceneValue]>, a: f32) {
+    let lookup = |vals: &[SceneValue], fixture: u32, ch: u16| -> Option<u8> {
+        vals.iter().find(|v| v.fixture == fixture && v.channel == ch).map(|v| v.value)
+    };
+    let mut emit = |fixture: u32, ch: u16, value: f32| {
+        let Some(fx) = c.fixtures.get(&fixture) else { return };
+        if ch as usize >= fx.len {
+            return;
+        }
+        let addr = fx.base + ch as usize;
+        if addr >= 512 {
+            return;
+        }
+        let slot = &mut out[fx.universe][addr];
+        if c.htp[fx.universe][addr] {
+            *slot = slot.max(value * level * gain);
+        } else {
+            *slot += (value - *slot) * level;
+        }
+    };
+    match from {
+        None => {
+            for v in values {
+                emit(v.fixture, v.channel, v.value as f32);
+            }
+        }
+        Some(prev) => {
+            for v in values {
+                let p = lookup(prev, v.fixture, v.channel).unwrap_or(0) as f32;
+                emit(v.fixture, v.channel, p + (v.value as f32 - p) * a);
+            }
+            for p in prev {
+                if lookup(values, p.fixture, p.channel).is_none() {
+                    emit(p.fixture, p.channel, p.value as f32 * (1.0 - a));
+                }
+            }
+        }
+    }
+}
+
+fn put(out: &mut [[f32; 512]], fx: &FixtureIndex, ch: Option<usize>, v: f32, htp: bool, level: f32, gain: f32) {
+    let Some(ch) = ch else { return };
+    let addr = fx.base + ch;
+    if addr >= 512 {
+        return;
+    }
+    let slot = &mut out[fx.universe][addr];
+    if htp {
+        *slot = slot.max(v * level * gain);
+    } else {
+        *slot += (v - *slot) * level;
+    }
+}
+
+fn write_sample(fx: &FixtureIndex, out: &mut [[f32; 512]], s: effects::Sample, p: &crate::model::EffectParams, level: f32, gain: f32) {
+    let has_rgb = fx.red.is_some() || fx.green.is_some() || fx.blue.is_some();
+    let mut rgb = s.rgb;
+    if let Some(i) = s.intensity {
+        if !fx.dimmers.is_empty() {
+            for d in &fx.dimmers {
+                put(out, fx, Some(*d), i * 255.0, true, level, gain);
+            }
+            if rgb.is_none() && has_rgb && p.kind.group() == EffectGroup::Intensity && p.color_a != [255, 255, 255] {
+                rgb = Some([p.color_a[0] as f32 / 255.0, p.color_a[1] as f32 / 255.0, p.color_a[2] as f32 / 255.0]);
+            }
+        } else if has_rgb {
+            let base = rgb.unwrap_or([p.color_a[0] as f32 / 255.0, p.color_a[1] as f32 / 255.0, p.color_a[2] as f32 / 255.0]);
+            rgb = Some([base[0] * i, base[1] * i, base[2] * i]);
+        } else if let Some(w) = fx.white {
+            put(out, fx, Some(w), i * 255.0, true, level, gain);
+        }
+    } else if rgb.is_some() && p.open_dimmer {
+        for d in &fx.dimmers {
+            put(out, fx, Some(*d), 255.0, true, level, gain);
+        }
+    }
+    if let Some(mut c) = rgb {
+        if p.use_white && fx.white.is_some() {
+            let w = c[0].min(c[1]).min(c[2]);
+            c = [c[0] - w, c[1] - w, c[2] - w];
+            put(out, fx, fx.white, w * 255.0, true, level, gain);
+        }
+        put(out, fx, fx.red, c[0] * 255.0, true, level, gain);
+        put(out, fx, fx.green, c[1] * 255.0, true, level, gain);
+        put(out, fx, fx.blue, c[2] * 255.0, true, level, gain);
+    }
+    for (v, coarse, fine) in [(s.pan, fx.pan, fx.pan_fine), (s.tilt, fx.tilt, fx.tilt_fine)] {
+        if let Some(v) = v {
+            let full = (v.clamp(0.0, 1.0) * 65535.0).round();
+            let hi = (full / 256.0).floor();
+            let lo = full - hi * 256.0;
+            if fine.is_some() {
+                put(out, fx, coarse, hi, false, level, 1.0);
+                put(out, fx, fine, lo, false, level, 1.0);
+            } else {
+                put(out, fx, coarse, v * 255.0, false, level, 1.0);
+            }
+        }
+    }
+}
+
+pub struct Engine {
+    pub shared: Arc<Mutex<Shared>>,
+    pub input: SharedInput,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Engine {
+    pub fn start(project: Arc<Project>) -> (Engine, Receiver<ControlEvent>) {
+        let (tx, rx) = channel();
+        let mut inputs = InputManager::new(tx);
+        let input = inputs.state.clone();
+        let mut shared = Shared {
+            compiled: None,
+            runs: Vec::new(),
+            order: 0,
+            programmer: Vec::new(),
+            grand_master: 1.0,
+            blackout: false,
+            bpm: project.bpm,
+            taps: Vec::new(),
+            beat_origin: 0.0,
+            intensity: HashMap::new(),
+            speed_mul: HashMap::new(),
+            output: Vec::new(),
+            fps: 0.0,
+            rate: 44.0,
+            osc_control_port: None,
+            sent_packets: 0,
+            active_outputs: 0,
+            input_packets: 0,
+            origin: Instant::now(),
+            loopback: Vec::new(),
+            rng: 0x2545_F491_4F6C_DD1D ^ crate::diag::now_secs(),
+        };
+        shared.set_project(project);
+        let shared = Arc::new(Mutex::new(shared));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (s2, stop2) = (shared.clone(), stop.clone());
+        let thread = std::thread::Builder::new()
+            .name("dmx-engine".into())
+            .spawn(move || {
+                let mut outputs = OutputManager::default();
+                let mut next = Instant::now();
+                let mut frames = 0u32;
+                let mut fps_t = Instant::now();
+                while !stop2.load(Ordering::Relaxed) {
+                    let (universes, osc_port, rate) = {
+                        let s = s2.lock().unwrap();
+                        let u = s.compiled.as_ref().map(|c| c.project.universes.clone()).unwrap_or_default();
+                        (u, s.osc_control_port, s.rate)
+                    };
+                    outputs.configure(&universes);
+                    inputs.configure(&universes, osc_port);
+                    let mut ins: Vec<Option<[u8; 512]>> = vec![None; universes.len()];
+                    let mut in_packets = 0;
+                    if let Ok(st) = inputs.state.lock() {
+                        in_packets = st.packets;
+                        for (i, u) in universes.iter().enumerate() {
+                            if let Some(cfg) = u.input.as_ref().filter(|c| c.enabled && c.passthrough) {
+                                if cfg.protocol != crate::model::Protocol::Loopback {
+                                    if st.seen.get(i).copied().flatten().is_some() {
+                                        ins[i] = st.data.get(i).copied();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let frame;
+                    let mut loopback;
+                    {
+                        let mut s = s2.lock().unwrap();
+                        for (i, u) in universes.iter().enumerate() {
+                            if let Some(cfg) = u.input.as_ref().filter(|c| c.enabled && c.passthrough) {
+                                if cfg.protocol == crate::model::Protocol::Loopback {
+                                    ins[i] = s.loopback.get(cfg.universe as usize).copied();
+                                }
+                            }
+                        }
+                        s.tick(&ins);
+                        frame = s.output.clone();
+                        loopback = std::mem::take(&mut s.loopback);
+                    }
+                    outputs.send(&frame, &mut loopback);
+                    {
+                        let mut s = s2.lock().unwrap();
+                        s.loopback = loopback;
+                        s.sent_packets = outputs.sent_packets;
+                        s.active_outputs = outputs.active;
+                        s.input_packets = in_packets;
+                        frames += 1;
+                        let el = fps_t.elapsed().as_secs_f32();
+                        if el >= 1.0 {
+                            s.fps = frames as f32 / el;
+                            frames = 0;
+                            fps_t = Instant::now();
+                        }
+                    }
+                    let period = Duration::from_secs_f32(1.0 / rate.clamp(10.0, 100.0));
+                    next += period;
+                    let now = Instant::now();
+                    if next > now {
+                        std::thread::sleep(next - now);
+                    } else {
+                        next = now;
+                    }
+                }
+            })
+            .expect("engine thread");
+        (Engine { shared, input, stop, thread: Some(thread) }, rx)
+    }
+
+    pub fn set_project(&self, p: Arc<Project>) {
+        if let Ok(mut s) = self.shared.lock() {
+            s.set_project(p);
+        }
+    }
+
+    pub fn with<R>(&self, f: impl FnOnce(&mut Shared) -> R) -> R {
+        let mut s = self.shared.lock().unwrap();
+        f(&mut s)
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+#[cfg(test)]
+pub fn test_shared(project: Project) -> Shared {
+    let mut s = Shared {
+        compiled: None,
+        runs: Vec::new(),
+        order: 0,
+        programmer: Vec::new(),
+        grand_master: 1.0,
+        blackout: false,
+        bpm: 120.0,
+        taps: Vec::new(),
+        beat_origin: 0.0,
+        intensity: HashMap::new(),
+        speed_mul: HashMap::new(),
+        output: Vec::new(),
+        fps: 0.0,
+        rate: 44.0,
+        osc_control_port: None,
+        sent_packets: 0,
+        active_outputs: 0,
+        input_packets: 0,
+        origin: Instant::now(),
+        loopback: Vec::new(),
+        rng: 1,
+    };
+    s.set_project(Arc::new(project));
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixtures::builtin_library;
+    use crate::model::*;
+
+    fn project() -> Project {
+        let mut p = Project::default();
+        let lib = builtin_library();
+        let rgb = lib.iter().find(|d| d.model == "RGB").unwrap();
+        let head = lib.iter().find(|d| d.model == "Moving Head Wash RGBW").unwrap();
+        p.fixtures.push(Fixture {
+            id: 1,
+            name: "Par".into(),
+            manufacturer: "Generic".into(),
+            model: "RGB".into(),
+            mode: rgb.modes[1].name.clone(),
+            universe: 0,
+            address: 1,
+            channels: rgb.modes[1].channels.clone(),
+        });
+        p.fixtures.push(Fixture {
+            id: 2,
+            name: "Head".into(),
+            manufacturer: "Generic".into(),
+            model: head.model.clone(),
+            mode: head.modes[1].name.clone(),
+            universe: 0,
+            address: 10,
+            channels: head.modes[1].channels.clone(),
+        });
+        p.functions.push(Function {
+            id: 10,
+            name: "Red".into(),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            body: FunctionBody::Scene {
+                values: vec![SceneValue { fixture: 1, channel: 0, value: 255 }, SceneValue { fixture: 1, channel: 1, value: 200 }],
+            },
+        });
+        p.functions.push(Function {
+            id: 11,
+            name: "Dim".into(),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            body: FunctionBody::Scene { values: vec![SceneValue { fixture: 1, channel: 0, value: 100 }] },
+        });
+        let mut fx = EffectParams::new(EffectKind::Circle);
+        fx.fixtures = vec![2];
+        p.functions.push(Function { id: 12, name: "Circle".into(), fade_in: 0.0, fade_out: 0.0, body: FunctionBody::Effect(fx) });
+        p
+    }
+
+    #[test]
+    fn scene_and_htp() {
+        let mut s = test_shared(project());
+        s.start(10);
+        s.start(11);
+        s.tick(&[]);
+        assert_eq!(s.output[0][0], 255);
+        assert_eq!(s.output[0][1], 200);
+        s.stop(10);
+        s.tick(&[]);
+        assert_eq!(s.output[0][0], 100);
+        assert_eq!(s.output[0][1], 0);
+    }
+
+    #[test]
+    fn grand_master_blackout_programmer() {
+        let mut s = test_shared(project());
+        s.start(10);
+        s.grand_master = 0.5;
+        s.tick(&[]);
+        assert_eq!(s.output[0][0], 128);
+        s.set_programmer(0, 300, Some(42));
+        s.blackout = true;
+        s.tick(&[]);
+        assert_eq!(s.output[0][0], 0);
+        assert_eq!(s.output[0][300], 0);
+        s.blackout = false;
+        s.grand_master = 1.0;
+        s.tick(&[]);
+        assert_eq!(s.output[0][300], 42);
+    }
+
+    #[test]
+    fn effect_writes_16bit_position() {
+        let mut s = test_shared(project());
+        s.start(12);
+        s.tick(&[]);
+        let pan = s.output[0][9] as u32 * 256 + s.output[0][10] as u32;
+        assert!(pan > 40000 && pan < 50000, "pan {pan}");
+    }
+
+    #[test]
+    fn tap_tempo() {
+        let mut s = test_shared(project());
+        s.taps = vec![0.0, 0.5, 1.0];
+        s.origin = Instant::now() - Duration::from_millis(1500);
+        s.tap();
+        assert!((s.bpm - 120.0).abs() < 3.0, "bpm {}", s.bpm);
+    }
+}

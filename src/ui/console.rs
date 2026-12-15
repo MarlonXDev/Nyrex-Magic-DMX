@@ -1,0 +1,964 @@
+use super::{theme, App, HotkeyTarget};
+use crate::fixtures::ChannelKind;
+use crate::i18n::t;
+use crate::model::*;
+use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
+use std::collections::HashSet;
+
+#[derive(Default)]
+pub struct State {
+    pub page: usize,
+    pub edit: bool,
+    pub selected: Option<u32>,
+    drag_start: Option<(u32, Vec2, Vec2)>,
+    drag_accum: Vec2,
+    rename: Option<String>,
+}
+
+const PALETTE: [[u8; 3]; 12] = [
+    [255, 0, 0],
+    [255, 90, 0],
+    [255, 190, 0],
+    [180, 255, 0],
+    [0, 255, 0],
+    [0, 255, 160],
+    [0, 220, 255],
+    [0, 80, 255],
+    [120, 0, 255],
+    [220, 0, 255],
+    [255, 0, 130],
+    [255, 255, 255],
+];
+
+fn find(app: &App, id: u32) -> Option<Widget> {
+    app.project.console.pages.iter().flat_map(|p| p.widgets.iter()).find(|w| w.id == id).cloned()
+}
+
+fn find_mut(app: &mut App, id: u32) -> Option<&mut Widget> {
+    app.project.console.pages.iter_mut().flat_map(|p| p.widgets.iter_mut()).find(|w| w.id == id)
+}
+
+pub fn set_input(app: &mut App, id: u32, input: Option<ExtInput>) {
+    if let Some(w) = find_mut(app, id) {
+        w.input = input;
+    }
+    app.touch();
+}
+
+fn channel_addr(app: &App, fixture: u32, ch: usize) -> Option<(usize, usize)> {
+    let f = app.project.fixture(fixture)?;
+    if ch >= f.channels.len() {
+        return None;
+    }
+    let a = f.address as usize - 1 + ch;
+    (a < 512).then_some((f.universe, a))
+}
+
+fn set_kind(app: &App, fixture: u32, kind: ChannelKind, v: Option<u8>) {
+    let Some(f) = app.project.fixture(fixture) else { return };
+    let idx: Vec<usize> = f.channels.iter().enumerate().filter(|(_, c)| c.kind == kind).map(|(i, _)| i).collect();
+    for i in idx {
+        if let Some((u, a)) = channel_addr(app, fixture, i) {
+            app.engine.with(|s| s.set_programmer(u, a, v));
+        }
+    }
+}
+
+fn apply_xy(app: &App, fixtures: &[u32], x: f32, y: f32) {
+    for fid in fixtures {
+        let Some(f) = app.project.fixture(*fid) else { continue };
+        for (v, coarse, fine) in [(x, ChannelKind::Pan, ChannelKind::PanFine), (y, ChannelKind::Tilt, ChannelKind::TiltFine)] {
+            let full = (v.clamp(0.0, 1.0) * 65535.0).round() as u32;
+            if f.has(fine) {
+                set_kind(app, *fid, coarse, Some((full >> 8) as u8));
+                set_kind(app, *fid, fine, Some((full & 0xff) as u8));
+            } else {
+                set_kind(app, *fid, coarse, Some((v.clamp(0.0, 1.0) * 255.0).round() as u8));
+            }
+        }
+    }
+}
+
+fn apply_color(app: &App, fixtures: &[u32], c: Option<[u8; 3]>) {
+    for fid in fixtures {
+        match c {
+            Some(c) => {
+                set_kind(app, *fid, ChannelKind::Red, Some(c[0]));
+                set_kind(app, *fid, ChannelKind::Green, Some(c[1]));
+                set_kind(app, *fid, ChannelKind::Blue, Some(c[2]));
+                let has_white = app.project.fixture(*fid).map(|f| f.has(ChannelKind::White)).unwrap_or(false);
+                if has_white {
+                    set_kind(app, *fid, ChannelKind::White, Some(0));
+                }
+                set_kind(app, *fid, ChannelKind::Dimmer, Some(255));
+            }
+            None => {
+                for k in [ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue, ChannelKind::White, ChannelKind::Dimmer] {
+                    set_kind(app, *fid, k, None);
+                }
+            }
+        }
+    }
+}
+
+pub fn apply_slider(app: &mut App, id: u32, value: u8) {
+    let Some(w) = find_mut(app, id) else { return };
+    let WidgetKind::Slider { mode, value: v } = &mut w.kind else { return };
+    *v = value;
+    let mode = mode.clone();
+    let f = value as f32 / 255.0;
+    match mode {
+        SliderMode::Level { channels } => {
+            for (fx, ch) in channels {
+                if let Some((u, a)) = channel_addr(app, fx, ch as usize) {
+                    app.engine.with(|s| s.set_programmer(u, a, (value > 0).then_some(value)));
+                }
+            }
+        }
+        SliderMode::Playback { function: Some(fid) } => app.engine.with(|s| {
+            s.set_intensity(fid, f);
+            if value > 0 && !s.is_running(fid) {
+                s.start(fid);
+            } else if value == 0 && s.is_running(fid) {
+                s.stop(fid);
+            }
+        }),
+        SliderMode::GrandMaster => app.engine.with(|s| s.grand_master = f),
+        SliderMode::Bpm => {
+            let bpm = 60.0 + f * 140.0;
+            app.engine.with(|s| s.bpm = bpm);
+        }
+        SliderMode::EffectSpeed { function: Some(fid) } => {
+            let m = 2f32.powf((value as f32 - 128.0) / 64.0);
+            app.engine.with(|s| s.set_speed(fid, m));
+        }
+        _ => {}
+    }
+}
+
+pub fn trigger(app: &mut App, id: u32, pressed: bool, value: Option<f32>) {
+    let Some(w) = find(app, id) else { return };
+    match w.kind {
+        WidgetKind::Button { action, function } => match action {
+            ButtonAction::Flash => {
+                if let Some(f) = function {
+                    app.engine.with(|s| s.flash(f, pressed));
+                }
+            }
+            _ if !pressed => {}
+            ButtonAction::Toggle => {
+                if let Some(f) = function {
+                    app.engine.with(|s| s.toggle(f));
+                }
+            }
+            ButtonAction::Blackout => app.engine.with(|s| s.blackout = !s.blackout),
+            ButtonAction::StopAll => app.engine.with(|s| s.stop_all()),
+            ButtonAction::TapTempo => app.engine.with(|s| s.tap()),
+            ButtonAction::NextStep => {
+                if let Some(f) = function {
+                    app.engine.with(|s| s.step(f, 1));
+                }
+            }
+            ButtonAction::PrevStep => {
+                if let Some(f) = function {
+                    app.engine.with(|s| s.step(f, -1));
+                }
+            }
+        },
+        WidgetKind::Slider { value: cur, .. } => {
+            let nv = match value {
+                Some(v) => (v * 255.0).round() as u8,
+                None if pressed => {
+                    if cur > 0 {
+                        0
+                    } else {
+                        255
+                    }
+                }
+                None => return,
+            };
+            apply_slider(app, id, nv);
+        }
+        WidgetKind::CueList { chaser: Some(c) } if pressed => app.engine.with(|s| s.step(c, 1)),
+        WidgetKind::ColorPicker { fixtures, color } if pressed => {
+            let on = app.held.contains(&(id | 0x8000_0000));
+            if on {
+                app.held.remove(&(id | 0x8000_0000));
+                apply_color(app, &fixtures, None);
+            } else {
+                app.held.insert(id | 0x8000_0000);
+                apply_color(app, &fixtures, Some(color));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn snap(v: f32, g: f32) -> f32 {
+    if g <= 1.0 {
+        v.round()
+    } else {
+        (v / g).round() * g
+    }
+}
+
+fn new_widget(app: &mut App, kind: WidgetKind) {
+    let page = app.vc.page.min(app.project.console.pages.len() - 1);
+    let (w, h) = match kind {
+        WidgetKind::Button { .. } => (120.0, 60.0),
+        WidgetKind::Slider { .. } => (70.0, 230.0),
+        WidgetKind::XyPad { .. } => (220.0, 220.0),
+        WidgetKind::ColorPicker { .. } => (220.0, 160.0),
+        WidgetKind::CueList { .. } => (260.0, 280.0),
+        WidgetKind::Label => (200.0, 30.0),
+    };
+    let caption = t(kind.key());
+    let y = app.project.console.pages[page].widgets.iter().map(|w| w.y + w.h).fold(0.0f32, f32::max) + 10.0;
+    let id = app.project.alloc_id();
+    app.project.console.pages[page].widgets.push(Widget {
+        id,
+        caption,
+        x: 10.0,
+        y: snap(y, 10.0),
+        w,
+        h,
+        color: None,
+        hotkey: None,
+        input: None,
+        kind,
+    });
+    app.vc.selected = Some(id);
+    app.touch();
+}
+
+fn quick_buttons(app: &mut App) {
+    let page = app.vc.page.min(app.project.console.pages.len() - 1);
+    let existing: HashSet<u32> = app.project.console.pages[page]
+        .widgets
+        .iter()
+        .filter_map(|w| match w.kind {
+            WidgetKind::Button { function, .. } => function,
+            _ => None,
+        })
+        .collect();
+    let funcs: Vec<(u32, String, FunctionType)> = app
+        .project
+        .functions
+        .iter()
+        .filter(|f| !existing.contains(&f.id) && !f.name.contains(" – step "))
+        .map(|f| (f.id, f.name.clone(), f.ftype()))
+        .collect();
+    let base_y = app.project.console.pages[page].widgets.iter().map(|w| w.y + w.h).fold(0.0f32, f32::max) + 10.0;
+    for (i, (fid, name, ft)) in funcs.into_iter().enumerate() {
+        let col = (i % 8) as f32;
+        let row = (i / 8) as f32;
+        let id = app.project.alloc_id();
+        let color = match ft {
+            FunctionType::Scene => None,
+            FunctionType::Chaser => Some([40, 70, 120]),
+            FunctionType::Effect => Some([90, 45, 110]),
+            FunctionType::Collection => Some([40, 95, 70]),
+        };
+        app.project.console.pages[page].widgets.push(Widget {
+            id,
+            caption: name,
+            x: 10.0 + col * 130.0,
+            y: base_y + row * 70.0,
+            w: 120.0,
+            h: 60.0,
+            color,
+            hotkey: None,
+            input: None,
+            kind: WidgetKind::Button { action: ButtonAction::Toggle, function: Some(fid) },
+        });
+    }
+    app.touch();
+}
+
+pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    if app.project.console.pages.is_empty() {
+        app.project.console.pages.push(ConsolePage { name: "Page 1".into(), widgets: Vec::new() });
+    }
+    app.vc.page = app.vc.page.min(app.project.console.pages.len() - 1);
+    toolbar(app, ui);
+    ui.add_space(4.0);
+    if app.vc.edit {
+        egui::SidePanel::right("vc_props")
+            .resizable(true)
+            .default_width(310.0)
+            .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(8)))
+            .show_inside(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| properties(app, ui));
+            });
+    }
+    canvas(app, ui);
+}
+
+fn toolbar(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        let pages: Vec<String> = app.project.console.pages.iter().map(|p| p.name.clone()).collect();
+        for (i, name) in pages.iter().enumerate() {
+            let sel = app.vc.page == i;
+            if ui
+                .add(egui::Button::new(RichText::new(name).color(if sel { theme::ACCENT } else { theme::TEXT })).fill(if sel {
+                    theme::CARD_HI
+                } else {
+                    theme::CARD
+                }))
+                .clicked()
+            {
+                app.vc.page = i;
+                app.vc.selected = None;
+            }
+        }
+        if app.vc.edit {
+            if ui.button("+").on_hover_text(t("vc.add_page")).clicked() {
+                let n = app.project.console.pages.len() + 1;
+                app.project.console.pages.push(ConsolePage { name: format!("Page {n}"), widgets: Vec::new() });
+                app.vc.page = n - 1;
+                app.touch();
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let label = if app.vc.edit { t("vc.done") } else { t("vc.edit") };
+            let b = egui::Button::new(RichText::new(label).strong().color(if app.vc.edit { Color32::BLACK } else { theme::TEXT }))
+                .fill(if app.vc.edit { theme::ACCENT } else { theme::CARD_HI });
+            if ui.add(b).on_hover_text(t("vc.edit_hint")).clicked() {
+                app.vc.edit = !app.vc.edit;
+                app.learn = None;
+                app.capture_hotkey = None;
+            }
+        });
+    });
+    if app.vc.edit {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(t("vc.add")).color(theme::DIM));
+            if ui.button(t("widget.button")).clicked() {
+                new_widget(app, WidgetKind::Button { action: ButtonAction::Toggle, function: None });
+            }
+            if ui.button(t("widget.slider")).clicked() {
+                new_widget(app, WidgetKind::Slider { mode: SliderMode::Playback { function: None }, value: 0 });
+            }
+            if ui.button(t("widget.xypad")).clicked() {
+                new_widget(app, WidgetKind::XyPad { fixtures: Vec::new(), x: 0.5, y: 0.5 });
+            }
+            if ui.button(t("widget.color")).clicked() {
+                new_widget(app, WidgetKind::ColorPicker { fixtures: Vec::new(), color: [255, 0, 0] });
+            }
+            if ui.button(t("widget.cuelist")).clicked() {
+                new_widget(app, WidgetKind::CueList { chaser: None });
+            }
+            if ui.button(t("widget.label")).clicked() {
+                new_widget(app, WidgetKind::Label);
+            }
+            ui.separator();
+            if ui.button(t("vc.quick")).on_hover_text(t("vc.quick_hint")).clicked() {
+                quick_buttons(app);
+            }
+            ui.separator();
+            ui.label(RichText::new(t("vc.grid")).color(theme::DIM));
+            let mut g = app.project.console.grid;
+            if ui.add(egui::DragValue::new(&mut g).range(1.0..=50.0).speed(1.0)).changed() {
+                app.project.console.grid = g;
+                app.touch();
+            }
+            ui.separator();
+            let page = app.vc.page;
+            let mut name = app.vc.rename.clone().unwrap_or_else(|| app.project.console.pages[page].name.clone());
+            ui.label(RichText::new(t("vc.page_name")).color(theme::DIM));
+            let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(120.0));
+            if r.changed() {
+                app.vc.rename = Some(name.clone());
+            }
+            if r.lost_focus() {
+                if let Some(n) = app.vc.rename.take() {
+                    app.project.console.pages[page].name = n;
+                    app.touch();
+                }
+            }
+            if app.project.console.pages.len() > 1 && ui.button(t("vc.delete_page")).clicked() {
+                app.project.console.pages.remove(page);
+                app.vc.page = page.saturating_sub(1);
+                app.touch();
+            }
+        });
+    }
+}
+
+fn canvas(app: &mut App, ui: &mut egui::Ui) {
+    let page = app.vc.page;
+    let running: HashSet<u32> = app.engine.with(|s| s.running().into_iter().filter(|r| !r.releasing).map(|r| r.fid).collect());
+    let blackout = app.engine.with(|s| s.blackout);
+    let widgets = app.project.console.pages[page].widgets.clone();
+    let extent = widgets.iter().fold(Vec2::new(0.0, 0.0), |a, w| Vec2::new(a.x.max(w.x + w.w), a.y.max(w.y + w.h)));
+    egui::Frame::new().fill(theme::BG).stroke(Stroke::new(1.0_f32, theme::LINE)).show(ui, |ui| {
+        egui::ScrollArea::both().id_salt(("vc", page)).auto_shrink([false; 2]).show(ui, |ui| {
+            let avail = ui.available_size();
+            let size = Vec2::new((extent.x + 300.0).max(avail.x), (extent.y + 300.0).max(avail.y));
+            let (rect, bg) = ui.allocate_exact_size(size, Sense::click());
+            let painter = ui.painter_at(rect);
+            if app.vc.edit {
+                let g = app.project.console.grid.max(5.0) * 2.0;
+                let mut y = rect.top();
+                while y < rect.bottom() {
+                    let mut x = rect.left();
+                    while x < rect.right() {
+                        painter.rect_filled(Rect::from_center_size(Pos2::new(x, y), Vec2::splat(1.0)), CornerRadius::ZERO, theme::LINE);
+                        x += g;
+                    }
+                    y += g;
+                }
+                if bg.clicked() {
+                    app.vc.selected = None;
+                }
+            }
+            if widgets.is_empty() {
+                painter.text(rect.min + Vec2::new(24.0, 24.0), Align2::LEFT_TOP, t("vc.empty"), FontId::proportional(15.0), theme::DIM);
+            }
+            for w in &widgets {
+                let wr = Rect::from_min_size(rect.min + Vec2::new(w.x, w.y), Vec2::new(w.w, w.h));
+                if app.vc.edit {
+                    edit_widget(app, ui, w, wr);
+                } else {
+                    play_widget(app, ui, w, wr, &running, blackout);
+                }
+            }
+        });
+    });
+}
+
+fn draw_frame(p: &egui::Painter, r: Rect, fill: Color32, stroke: Stroke) {
+    p.rect_filled(r, theme::R, fill);
+    p.rect_stroke(r, theme::R, stroke, StrokeKind::Inside);
+}
+
+fn color_strip(p: &egui::Painter, r: Rect, c: Option<[u8; 3]>) {
+    let col = c.map(theme::rgb).unwrap_or(theme::LINE);
+    p.rect_filled(Rect::from_min_size(r.min + Vec2::new(1.0, 1.0), Vec2::new(r.width() - 2.0, 3.0)), CornerRadius::ZERO, col);
+}
+
+fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
+    let sel = app.vc.selected == Some(w.id);
+    let p = ui.painter().clone();
+    draw_frame(&p, wr, theme::CARD, Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { theme::ACCENT } else { theme::LINE }));
+    color_strip(&p, wr, w.color);
+    let galley = p.layout(w.caption.clone(), FontId::proportional(12.5), theme::TEXT, wr.width() - 10.0);
+    p.galley(wr.center() - galley.size() / 2.0, galley, theme::TEXT);
+    p.text(wr.left_top() + Vec2::new(5.0, 6.0), Align2::LEFT_TOP, t(w.kind.key()).to_uppercase(), FontId::proportional(9.5), theme::DIM);
+    let body = ui.interact(wr, egui::Id::new(("vcw", w.id)), Sense::click_and_drag());
+    if body.drag_started() || body.clicked() {
+        app.vc.selected = Some(w.id);
+    }
+    if body.drag_started() {
+        app.vc.drag_start = Some((w.id, Vec2::new(w.x, w.y), Vec2::new(w.w, w.h)));
+        app.vc.drag_accum = Vec2::ZERO;
+    }
+    let handle = Rect::from_min_max(wr.right_bottom() - Vec2::new(14.0, 14.0), wr.right_bottom());
+    for k in [4.0, 8.0] {
+        p.line_segment(
+            [Pos2::new(handle.right() - k, handle.bottom() - 2.0), Pos2::new(handle.right() - 2.0, handle.bottom() - k)],
+            Stroke::new(1.0_f32, theme::DIM),
+        );
+    }
+    let hr = ui.interact(handle, egui::Id::new(("vch", w.id)), Sense::drag());
+    if hr.drag_started() {
+        app.vc.selected = Some(w.id);
+        app.vc.drag_start = Some((w.id, Vec2::new(w.x, w.y), Vec2::new(w.w, w.h)));
+        app.vc.drag_accum = Vec2::ZERO;
+    }
+    let g = app.project.console.grid;
+    if let Some((id, pos, size)) = app.vc.drag_start {
+        if id == w.id {
+            if hr.dragged() {
+                app.vc.drag_accum += hr.drag_delta();
+                let ns = Vec2::new(snap((size.x + app.vc.drag_accum.x).max(30.0), g), snap((size.y + app.vc.drag_accum.y).max(20.0), g));
+                if let Some(m) = find_mut(app, w.id) {
+                    m.w = ns.x;
+                    m.h = ns.y;
+                }
+                app.touch();
+            } else if body.dragged() {
+                app.vc.drag_accum += body.drag_delta();
+                let np = Vec2::new(snap((pos.x + app.vc.drag_accum.x).max(0.0), g), snap((pos.y + app.vc.drag_accum.y).max(0.0), g));
+                if let Some(m) = find_mut(app, w.id) {
+                    m.x = np.x;
+                    m.y = np.y;
+                }
+                app.touch();
+            }
+            if hr.drag_stopped() || body.drag_stopped() {
+                app.vc.drag_start = None;
+            }
+        }
+    }
+}
+
+fn hotkey_badge(p: &egui::Painter, wr: Rect, w: &Widget, col: Color32) {
+    let mut s = String::new();
+    if let Some(h) = &w.hotkey {
+        s.push_str(&h.label());
+    }
+    if w.input.is_some() {
+        if !s.is_empty() {
+            s.push_str("  ");
+        }
+        s.push_str("EXT");
+    }
+    if !s.is_empty() {
+        p.text(wr.right_bottom() - Vec2::new(6.0, 4.0), Align2::RIGHT_BOTTOM, s, FontId::proportional(10.0), col.gamma_multiply(0.7));
+    }
+}
+
+fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: &HashSet<u32>, blackout: bool) {
+    let p = ui.painter().clone();
+    match &w.kind {
+        WidgetKind::Button { action, function } => {
+            let active = match action {
+                ButtonAction::Toggle | ButtonAction::Flash => function.map(|f| running.contains(&f)).unwrap_or(false),
+                ButtonAction::Blackout => blackout,
+                _ => false,
+            };
+            let r = ui.interact(wr, egui::Id::new(("vcp", w.id)), Sense::click_and_drag());
+            let down = r.is_pointer_button_down_on();
+            let was = app.held.contains(&w.id);
+            if down && !was {
+                app.held.insert(w.id);
+                trigger(app, w.id, true, None);
+            } else if !down && was {
+                app.held.remove(&w.id);
+                trigger(app, w.id, false, None);
+            } else if !down && !was && r.clicked() {
+                trigger(app, w.id, true, None);
+                trigger(app, w.id, false, None);
+            }
+            let tint = w.color.map(theme::rgb).unwrap_or(theme::ACCENT);
+            let fill = if active {
+                theme::CARD.lerp_to_gamma(tint, 0.38)
+            } else if down {
+                theme::CARD_HI.lerp_to_gamma(tint, 0.15)
+            } else if r.hovered() {
+                theme::CARD_HI
+            } else {
+                theme::CARD
+            };
+            draw_frame(&p, wr, fill, Stroke::new(1.0_f32, if active { tint } else { theme::LINE }));
+            color_strip(&p, wr, w.color);
+            theme::led(
+                &p,
+                wr.left_top() + Vec2::new(9.0, 11.0),
+                active,
+                if *action == ButtonAction::Blackout { theme::RED } else { theme::GREEN },
+            );
+            let galley = p.layout(w.caption.clone(), FontId::proportional(12.5), Color32::WHITE, wr.width() - 12.0);
+            p.galley(wr.center() - galley.size() / 2.0 + Vec2::new(0.0, 2.0), galley, Color32::WHITE);
+            hotkey_badge(&p, wr, w, theme::DIM);
+        }
+        WidgetKind::Slider { mode, value } => {
+            draw_frame(&p, wr, theme::CARD, Stroke::new(1.0_f32, theme::LINE));
+            color_strip(&p, wr, w.color);
+            let track =
+                Rect::from_min_max(Pos2::new(wr.center().x - 4.0, wr.top() + 26.0), Pos2::new(wr.center().x + 4.0, wr.bottom() - 30.0));
+            let r = ui.interact(wr, egui::Id::new(("vcs", w.id)), Sense::click_and_drag());
+            if (r.dragged() || r.clicked()) && track.height() > 4.0 {
+                if let Some(pos) = r.interact_pointer_pos() {
+                    let f = 1.0 - ((pos.y - track.top()) / track.height()).clamp(0.0, 1.0);
+                    let nv = (f * 255.0).round() as u8;
+                    if nv != *value {
+                        apply_slider(app, w.id, nv);
+                    }
+                }
+            }
+            let f = *value as f32 / 255.0;
+            p.rect_filled(track, CornerRadius::ZERO, theme::BG);
+            p.rect_stroke(track, CornerRadius::ZERO, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Outside);
+            let fill = Rect::from_min_max(Pos2::new(track.left(), track.bottom() - track.height() * f), track.right_bottom());
+            p.rect_filled(fill, CornerRadius::ZERO, w.color.map(theme::rgb).unwrap_or(theme::ACCENT).gamma_multiply(0.85));
+            let knob_y = track.bottom() - track.height() * f;
+            let knob = Rect::from_center_size(Pos2::new(track.center().x, knob_y), Vec2::new((wr.width() - 16.0).min(34.0), 10.0));
+            p.rect_filled(knob, theme::R, Color32::from_rgb(200, 200, 204));
+            p.line_segment([Pos2::new(knob.left() + 3.0, knob_y), Pos2::new(knob.right() - 3.0, knob_y)], Stroke::new(1.0_f32, theme::BG));
+            let shown = match mode {
+                SliderMode::Bpm => format!("{:.0}", 60.0 + f * 140.0),
+                SliderMode::EffectSpeed { .. } => format!("{:.2}x", 2f32.powf((*value as f32 - 128.0) / 64.0)),
+                SliderMode::Level { .. } => format!("{value}"),
+                _ => format!("{:.0}%", f * 100.0),
+            };
+            p.text(Pos2::new(wr.center().x, wr.top() + 8.0), Align2::CENTER_TOP, shown, FontId::monospace(11.5), theme::TEXT);
+            let galley = p.layout(w.caption.clone(), FontId::proportional(11.0), theme::DIM, wr.width() - 6.0);
+            p.galley(Pos2::new(wr.center().x - galley.size().x / 2.0, wr.bottom() - 24.0), galley, theme::DIM);
+            hotkey_badge(&p, wr, w, theme::DIM);
+        }
+        WidgetKind::XyPad { fixtures, x, y } => {
+            draw_frame(&p, wr, theme::CARD, Stroke::new(1.0_f32, theme::LINE));
+            let area = wr.shrink2(Vec2::new(8.0, 8.0)).with_min_y(wr.top() + 24.0);
+            p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM);
+            p.rect_filled(area, theme::R, theme::BG);
+            p.line_segment(
+                [Pos2::new(area.center().x, area.top()), Pos2::new(area.center().x, area.bottom())],
+                Stroke::new(1.0_f32, theme::LINE),
+            );
+            p.line_segment(
+                [Pos2::new(area.left(), area.center().y), Pos2::new(area.right(), area.center().y)],
+                Stroke::new(1.0_f32, theme::LINE),
+            );
+            let r = ui.interact(area, egui::Id::new(("vcxy", w.id)), Sense::click_and_drag());
+            let (mut nx, mut ny) = (*x, *y);
+            if r.dragged() || r.clicked() {
+                if let Some(pos) = r.interact_pointer_pos() {
+                    nx = ((pos.x - area.left()) / area.width()).clamp(0.0, 1.0);
+                    ny = ((pos.y - area.top()) / area.height()).clamp(0.0, 1.0);
+                    let fx = fixtures.clone();
+                    apply_xy(app, &fx, nx, ny);
+                    if let Some(m) = find_mut(app, w.id) {
+                        if let WidgetKind::XyPad { x, y, .. } = &mut m.kind {
+                            *x = nx;
+                            *y = ny;
+                        }
+                    }
+                }
+            }
+            let dot = Pos2::new(area.left() + nx * area.width(), area.top() + ny * area.height());
+            p.line_segment(
+                [Pos2::new(dot.x, area.top()), Pos2::new(dot.x, area.bottom())],
+                Stroke::new(1.0_f32, theme::ACCENT.gamma_multiply(0.35)),
+            );
+            p.line_segment(
+                [Pos2::new(area.left(), dot.y), Pos2::new(area.right(), dot.y)],
+                Stroke::new(1.0_f32, theme::ACCENT.gamma_multiply(0.35)),
+            );
+            p.rect_filled(Rect::from_center_size(dot, Vec2::splat(9.0)), CornerRadius::same(1), theme::ACCENT);
+            p.text(
+                area.right_bottom() - Vec2::new(4.0, 4.0),
+                Align2::RIGHT_BOTTOM,
+                format!("{:.0} / {:.0}", nx * 255.0, ny * 255.0),
+                FontId::proportional(10.0),
+                theme::DIM,
+            );
+        }
+        WidgetKind::ColorPicker { fixtures, .. } => {
+            draw_frame(&p, wr, theme::CARD, Stroke::new(1.0_f32, theme::LINE));
+            p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM);
+            let area = wr.shrink(8.0).with_min_y(wr.top() + 24.0);
+            let cols = 5usize;
+            let n = PALETTE.len() + 1;
+            let rows = n.div_ceil(cols);
+            let cw = area.width() / cols as f32;
+            let ch = area.height() / rows as f32;
+            for i in 0..n {
+                let cell = Rect::from_min_size(area.min + Vec2::new((i % cols) as f32 * cw, (i / cols) as f32 * ch), Vec2::new(cw, ch))
+                    .shrink(3.0);
+                let r = ui.interact(cell, egui::Id::new(("vcc", w.id, i)), Sense::click());
+                if i < PALETTE.len() {
+                    p.rect_filled(cell, theme::R, theme::rgb(PALETTE[i]));
+                    if r.clicked() {
+                        let fx = fixtures.clone();
+                        apply_color(app, &fx, Some(PALETTE[i]));
+                        if let Some(m) = find_mut(app, w.id) {
+                            if let WidgetKind::ColorPicker { color, .. } = &mut m.kind {
+                                *color = PALETTE[i];
+                            }
+                        }
+                    }
+                } else {
+                    p.rect_stroke(cell, theme::R, Stroke::new(1.0_f32, theme::DIM), StrokeKind::Inside);
+                    p.text(cell.center(), Align2::CENTER_CENTER, t("vc.off"), FontId::proportional(11.0), theme::DIM);
+                    if r.clicked() {
+                        let fx = fixtures.clone();
+                        apply_color(app, &fx, None);
+                    }
+                }
+                if r.hovered() {
+                    p.rect_stroke(cell, theme::R, Stroke::new(2.0_f32, Color32::WHITE), StrokeKind::Outside);
+                }
+            }
+        }
+        WidgetKind::CueList { chaser } => {
+            draw_frame(&p, wr, theme::CARD, Stroke::new(1.0_f32, theme::LINE));
+            let chaser = *chaser;
+            let steps: Vec<(String, f32, f32)> = match chaser.and_then(|c| app.project.function(c)).map(|f| &f.body) {
+                Some(FunctionBody::Chaser { steps, .. }) => steps
+                    .iter()
+                    .map(|s| (if s.note.is_empty() { app.function_name(Some(s.function)) } else { s.note.clone() }, s.fade, s.hold))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let cur = chaser.and_then(|c| app.engine.with(|s| s.current_step(c)));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(wr.shrink(8.0)), |ui| {
+                ui.label(RichText::new(&w.caption).strong());
+                ui.horizontal(|ui| {
+                    if ui.button("◀").clicked() {
+                        if let Some(c) = chaser {
+                            app.engine.with(|s| s.step(c, -1));
+                        }
+                    }
+                    if ui.button("▶").clicked() {
+                        if let Some(c) = chaser {
+                            app.engine.with(|s| s.step(c, 1));
+                        }
+                    }
+                    if ui.button("■").clicked() {
+                        if let Some(c) = chaser {
+                            app.engine.with(|s| s.stop(c));
+                        }
+                    }
+                });
+                egui::ScrollArea::vertical().id_salt(("cue", w.id)).auto_shrink([false; 2]).show(ui, |ui| {
+                    for (i, (name, fade, hold)) in steps.iter().enumerate() {
+                        let sel = cur == Some(i);
+                        let txt = RichText::new(format!("{:>2}  {}   {:.1}s / {:.1}s", i + 1, name, fade, hold)).color(if sel {
+                            theme::ACCENT
+                        } else {
+                            theme::TEXT
+                        });
+                        if ui.selectable_label(sel, txt).clicked() {
+                            if let Some(c) = chaser {
+                                app.engine.with(|s| s.goto_step(c, i));
+                            }
+                        }
+                    }
+                    if steps.is_empty() {
+                        ui.label(RichText::new(t("vc.no_chaser")).color(theme::DIM));
+                    }
+                });
+            });
+        }
+        WidgetKind::Label => {
+            if let Some(c) = w.color {
+                p.rect_filled(Rect::from_min_size(wr.min, Vec2::new(3.0, wr.height())), CornerRadius::ZERO, theme::rgb(c));
+            }
+            p.text(
+                wr.left_center() + Vec2::new(8.0, 0.0),
+                Align2::LEFT_CENTER,
+                w.caption.to_uppercase(),
+                FontId::proportional(12.0),
+                theme::DIM,
+            );
+        }
+    }
+}
+
+pub fn function_combo(ui: &mut egui::Ui, app: &App, id: &str, value: &mut Option<u32>, filter: Option<FunctionType>) -> bool {
+    let mut changed = false;
+    egui::ComboBox::from_id_salt(id).width(230.0).selected_text(app.function_name(*value)).show_ui(ui, |ui| {
+        if ui.selectable_label(value.is_none(), t("common.none")).clicked() {
+            *value = None;
+            changed = true;
+        }
+        for f in &app.project.functions {
+            if filter.map(|ft| ft != f.ftype()).unwrap_or(false) {
+                continue;
+            }
+            if ui.selectable_label(*value == Some(f.id), format!("{}  {}", f.ftype().icon(), f.name)).clicked() {
+                *value = Some(f.id);
+                changed = true;
+            }
+        }
+    });
+    changed
+}
+
+fn fixture_checklist(ui: &mut egui::Ui, app: &App, list: &mut Vec<u32>, need: &[ChannelKind]) -> bool {
+    let mut changed = false;
+    for f in &app.project.fixtures {
+        if !need.is_empty() && !need.iter().any(|k| f.has(*k)) {
+            continue;
+        }
+        let mut on = list.contains(&f.id);
+        if ui.checkbox(&mut on, format!("{}  (U{} @{})", f.name, f.universe + 1, f.address)).changed() {
+            if on {
+                list.push(f.id);
+            } else {
+                list.retain(|x| *x != f.id);
+            }
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn properties(app: &mut App, ui: &mut egui::Ui) {
+    let Some(id) = app.vc.selected else {
+        theme::note(ui, &t("vc.select_hint"));
+        return;
+    };
+    let Some(mut w) = find(app, id) else {
+        app.vc.selected = None;
+        return;
+    };
+    let before = w.clone();
+    ui.heading(t(w.kind.key()));
+    ui.add_space(4.0);
+    egui::Grid::new("vcprops").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+        ui.label(t("vc.caption"));
+        ui.text_edit_singleline(&mut w.caption);
+        ui.end_row();
+        ui.label(t("vc.color"));
+        ui.horizontal(|ui| {
+            let mut has = w.color.is_some();
+            if ui.checkbox(&mut has, "").changed() {
+                w.color = if has { Some([60, 70, 90]) } else { None };
+            }
+            if let Some(c) = w.color.as_mut() {
+                egui::color_picker::color_edit_button_srgb(ui, c);
+            }
+        });
+        ui.end_row();
+        ui.label(t("vc.position"));
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut w.x).range(0.0..=5000.0).prefix("X "));
+            ui.add(egui::DragValue::new(&mut w.y).range(0.0..=5000.0).prefix("Y "));
+        });
+        ui.end_row();
+        ui.label(t("vc.size"));
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut w.w).range(30.0..=3000.0).prefix("W "));
+            ui.add(egui::DragValue::new(&mut w.h).range(20.0..=3000.0).prefix("H "));
+        });
+        ui.end_row();
+    });
+    ui.separator();
+    match &mut w.kind {
+        WidgetKind::Button { action, function } => {
+            ui.label(t("vc.action"));
+            egui::ComboBox::from_id_salt("btn_action").selected_text(t(action.key())).show_ui(ui, |ui| {
+                for a in ButtonAction::ALL {
+                    ui.selectable_value(action, a, t(a.key()));
+                }
+            });
+            if action.needs_function() {
+                ui.label(t("vc.function"));
+                let filter = matches!(action, ButtonAction::NextStep | ButtonAction::PrevStep).then_some(FunctionType::Chaser);
+                function_combo(ui, app, "btn_fn", function, filter);
+            }
+        }
+        WidgetKind::Slider { mode, .. } => {
+            ui.label(t("vc.slider_mode"));
+            let cur = mode.key();
+            egui::ComboBox::from_id_salt("sl_mode").selected_text(t(cur)).show_ui(ui, |ui| {
+                let opts = [
+                    SliderMode::Playback { function: None },
+                    SliderMode::Level { channels: Vec::new() },
+                    SliderMode::GrandMaster,
+                    SliderMode::Bpm,
+                    SliderMode::EffectSpeed { function: None },
+                ];
+                for o in opts {
+                    if ui.selectable_label(o.key() == cur, t(o.key())).clicked() && o.key() != cur {
+                        *mode = o;
+                    }
+                }
+            });
+            match mode {
+                SliderMode::Playback { function } => {
+                    ui.label(t("vc.function"));
+                    function_combo(ui, app, "sl_fn", function, None);
+                }
+                SliderMode::EffectSpeed { function } => {
+                    ui.label(t("vc.function"));
+                    function_combo(ui, app, "sl_fx", function, Some(FunctionType::Effect));
+                }
+                SliderMode::Level { channels } => {
+                    ui.label(t("vc.level_channels"));
+                    for f in &app.project.fixtures {
+                        egui::CollapsingHeader::new(format!("{} (U{} @{})", f.name, f.universe + 1, f.address))
+                            .id_salt(("lvl", f.id))
+                            .show(ui, |ui| {
+                                for (i, c) in f.channels.iter().enumerate() {
+                                    let key = (f.id, i as u16);
+                                    let mut on = channels.contains(&key);
+                                    if ui.checkbox(&mut on, format!("{}: {}", i + 1, c.name)).changed() {
+                                        if on {
+                                            channels.push(key);
+                                        } else {
+                                            channels.retain(|k| *k != key);
+                                        }
+                                    }
+                                }
+                            });
+                    }
+                }
+                _ => {}
+            }
+        }
+        WidgetKind::XyPad { fixtures, .. } => {
+            ui.label(t("vc.fixtures_move"));
+            fixture_checklist(ui, app, fixtures, &[ChannelKind::Pan, ChannelKind::Tilt]);
+        }
+        WidgetKind::ColorPicker { fixtures, .. } => {
+            ui.label(t("vc.fixtures_color"));
+            fixture_checklist(ui, app, fixtures, &[ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue]);
+        }
+        WidgetKind::CueList { chaser } => {
+            ui.label(t("vc.chaser"));
+            function_combo(ui, app, "cue_ch", chaser, Some(FunctionType::Chaser));
+        }
+        WidgetKind::Label => {}
+    }
+    ui.separator();
+    ui.label(t("vc.hotkey"));
+    ui.horizontal(|ui| {
+        let capturing = app.capture_hotkey == Some(HotkeyTarget::Widget(id));
+        let txt = if capturing { t("vc.press_key") } else { w.hotkey.as_ref().map(|h| h.label()).unwrap_or_else(|| t("common.none")) };
+        if ui
+            .add(egui::Button::new(RichText::new(txt).color(if capturing { theme::ACCENT } else { theme::TEXT })))
+            .on_hover_text(t("vc.hotkey_hint"))
+            .clicked()
+        {
+            app.capture_hotkey = Some(HotkeyTarget::Widget(id));
+        }
+        if w.hotkey.is_some() && ui.button("✖").clicked() {
+            w.hotkey = None;
+        }
+    });
+    ui.label(t("vc.external"));
+    ui.horizontal(|ui| {
+        let learning = app.learn == Some(id);
+        let txt = if learning { t("vc.learning") } else { w.input.as_ref().map(|i| i.label()).unwrap_or_else(|| t("common.none")) };
+        if ui
+            .add(egui::Button::new(RichText::new(txt).color(if learning { theme::ACCENT } else { theme::TEXT })))
+            .on_hover_text(t("vc.learn_hint"))
+            .clicked()
+        {
+            app.learn = if learning { None } else { Some(id) };
+        }
+        if w.input.is_some() && ui.button("✖").clicked() {
+            w.input = None;
+        }
+    });
+    ui.separator();
+    let mut delete = false;
+    let mut dup = false;
+    ui.horizontal(|ui| {
+        if ui.button(t("vc.duplicate")).clicked() {
+            dup = true;
+        }
+        if ui.add(egui::Button::new(RichText::new(t("common.delete")).color(theme::RED))).clicked() {
+            delete = true;
+        }
+    });
+    if w != before && find(app, id).map(|cur| cur.hotkey == before.hotkey).unwrap_or(true) {
+        if let Some(m) = find_mut(app, id) {
+            *m = w.clone();
+        }
+        app.touch();
+    }
+    if dup {
+        let nid = app.project.alloc_id();
+        let mut c = w.clone();
+        c.id = nid;
+        c.x += 20.0;
+        c.y += 20.0;
+        c.hotkey = None;
+        let page = app.vc.page;
+        app.project.console.pages[page].widgets.push(c);
+        app.vc.selected = Some(nid);
+        app.touch();
+    }
+    if delete {
+        for p in app.project.console.pages.iter_mut() {
+            p.widgets.retain(|x| x.id != id);
+        }
+        app.vc.selected = None;
+        app.touch();
+    }
+}

@@ -1,0 +1,137 @@
+use crate::diag::{self, Category};
+use crate::fixtures::{builtin_library, FixtureDef};
+use crate::settings;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    Builtin(usize),
+    User(usize),
+    Qlc(PathBuf),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub manufacturer: String,
+    pub model: String,
+    pub source: Source,
+}
+
+pub struct Library {
+    pub builtin: Vec<FixtureDef>,
+    pub user: Vec<FixtureDef>,
+    pub qlc: Arc<Mutex<Option<Vec<(String, String, PathBuf)>>>>,
+    cache: HashMap<PathBuf, FixtureDef>,
+}
+
+impl Library {
+    pub fn load() -> Self {
+        let mut user = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(settings::fixtures_dir()) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("json") {
+                    match std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str::<FixtureDef>(&t).ok()) {
+                        Some(d) => user.push(d),
+                        None => diag::warn(Category::File, format!("fixture file {} could not be read", p.display())),
+                    }
+                }
+            }
+        }
+        user.sort_by(|a, b| a.key().to_lowercase().cmp(&b.key().to_lowercase()));
+        Self { builtin: builtin_library(), user, qlc: Arc::new(Mutex::new(None)), cache: HashMap::new() }
+    }
+
+    pub fn scan_qlc(&self) {
+        let slot = self.qlc.clone();
+        std::thread::spawn(move || {
+            let found = crate::qlc::scan_qxf_dirs(&settings::qlc_fixture_dirs());
+            if !found.is_empty() {
+                diag::info(Category::File, format!("{} QLC+ fixture definitions found", found.len()));
+            }
+            if let Ok(mut s) = slot.lock() {
+                *s = Some(found);
+            }
+        });
+    }
+
+    pub fn qlc_count(&self) -> Option<usize> {
+        self.qlc.lock().ok().and_then(|s| s.as_ref().map(|v| v.len()))
+    }
+
+    pub fn entries(&self) -> Vec<Entry> {
+        let mut v: Vec<Entry> = self
+            .user
+            .iter()
+            .enumerate()
+            .map(|(i, d)| Entry { manufacturer: d.manufacturer.clone(), model: d.model.clone(), source: Source::User(i) })
+            .collect();
+        v.extend(self.builtin.iter().enumerate().map(|(i, d)| Entry {
+            manufacturer: d.manufacturer.clone(),
+            model: d.model.clone(),
+            source: Source::Builtin(i),
+        }));
+        if let Ok(q) = self.qlc.lock() {
+            if let Some(list) = q.as_ref() {
+                for (m, mo, p) in list {
+                    if !v.iter().any(|e| e.manufacturer == *m && e.model == *mo) {
+                        v.push(Entry { manufacturer: m.clone(), model: mo.clone(), source: Source::Qlc(p.clone()) });
+                    }
+                }
+            }
+        }
+        v
+    }
+
+    pub fn get(&mut self, e: &Entry) -> Option<FixtureDef> {
+        match &e.source {
+            Source::Builtin(i) => self.builtin.get(*i).cloned(),
+            Source::User(i) => self.user.get(*i).cloned(),
+            Source::Qlc(p) => {
+                if let Some(d) = self.cache.get(p) {
+                    return Some(d.clone());
+                }
+                let text = std::fs::read_to_string(p).ok()?;
+                match crate::qlc::parse_qxf(&text, "QLC+") {
+                    Ok(d) => {
+                        self.cache.insert(p.clone(), d.clone());
+                        Some(d)
+                    }
+                    Err(err) => {
+                        diag::warn(Category::Import, format!("{}: {err}", p.display()));
+                        None
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn lookup(&mut self, manufacturer: &str, model: &str) -> Option<FixtureDef> {
+        let m = manufacturer.trim().to_lowercase();
+        let mo = model.trim().to_lowercase();
+        let e = self.entries().into_iter().find(|e| e.manufacturer.trim().to_lowercase() == m && e.model.trim().to_lowercase() == mo)?;
+        self.get(&e)
+    }
+
+    pub fn import_qxf(&mut self, path: &std::path::Path) -> Result<FixtureDef, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let def = crate::qlc::parse_qxf(&text, "QLC+ import")?;
+        self.save_user(def.clone())?;
+        Ok(def)
+    }
+
+    pub fn save_user(&mut self, def: FixtureDef) -> Result<(), String> {
+        let dir = settings::fixtures_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let name: String =
+            format!("{}-{}", def.manufacturer, def.model).chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
+        let text = serde_json::to_string_pretty(&def).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join(format!("{name}.json")), text).map_err(|e| e.to_string())?;
+        self.user.retain(|d| !(d.manufacturer == def.manufacturer && d.model == def.model));
+        self.user.push(def);
+        self.user.sort_by(|a, b| a.key().to_lowercase().cmp(&b.key().to_lowercase()));
+        Ok(())
+    }
+}

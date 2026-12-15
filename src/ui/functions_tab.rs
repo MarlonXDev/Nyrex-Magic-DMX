@@ -1,0 +1,663 @@
+use super::{theme, App};
+use crate::effects;
+use crate::fixtures::ChannelKind;
+use crate::i18n::t;
+use crate::model::*;
+use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use std::collections::HashSet;
+
+#[derive(Default)]
+pub struct State {
+    pub selected: Option<u32>,
+    filter: String,
+    confirm_delete: Option<u32>,
+}
+
+fn new_function(app: &mut App, ft: FunctionType) {
+    let id = app.project.alloc_id();
+    let n = app.project.functions.iter().filter(|f| f.ftype() == ft).count() + 1;
+    let body = match ft {
+        FunctionType::Scene => FunctionBody::Scene { values: Vec::new() },
+        FunctionType::Chaser => FunctionBody::Chaser { steps: Vec::new(), order: RunOrder::Loop, bpm_mode: false },
+        FunctionType::Effect => {
+            let mut e = EffectParams::new(EffectKind::Rainbow);
+            e.fixtures = app.project.fixtures.iter().filter(|f| f.has(ChannelKind::Red)).map(|f| f.id).collect();
+            FunctionBody::Effect(e)
+        }
+        FunctionType::Collection => FunctionBody::Collection { members: Vec::new() },
+    };
+    app.project.functions.push(Function { id, name: format!("{} {n}", t(ft.key())), fade_in: 0.0, fade_out: 0.0, body });
+    app.fns.selected = Some(id);
+    app.touch();
+}
+
+pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    let running: HashSet<u32> = app.engine.with(|s| s.running().into_iter().filter(|r| !r.releasing).map(|r| r.fid).collect());
+    egui::SidePanel::left("fn_list")
+        .resizable(true)
+        .default_width(290.0)
+        .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(4)))
+        .show_inside(ui, |ui| {
+            ui.add(egui::TextEdit::singleline(&mut app.fns.filter).hint_text(t("common.search")).desired_width(f32::INFINITY));
+            ui.add_space(4.0);
+            egui::Grid::new("fn_new").num_columns(2).spacing([6.0, 6.0]).show(ui, |ui| {
+                for (i, ft) in FunctionType::ALL.into_iter().enumerate() {
+                    if ui.add_sized([136.0, 24.0], egui::Button::new(format!("+ {}", t(ft.key())))).clicked() {
+                        new_function(app, ft);
+                    }
+                    if i % 2 == 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
+                let filter = app.fns.filter.to_lowercase();
+                for ft in FunctionType::ALL {
+                    let list: Vec<(u32, String)> = app
+                        .project
+                        .functions
+                        .iter()
+                        .filter(|f| f.ftype() == ft && (filter.is_empty() || f.name.to_lowercase().contains(&filter)))
+                        .map(|f| (f.id, f.name.clone()))
+                        .collect();
+                    if list.is_empty() {
+                        continue;
+                    }
+                    theme::section(ui, &format!("{}  ({})", t(&format!("{}s", ft.key())), list.len()));
+                    for (id, name) in list {
+                        let on = running.contains(&id);
+                        let sel = app.fns.selected == Some(id);
+                        let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::click());
+                        let p = ui.painter().clone();
+                        if sel {
+                            p.rect_filled(rect, CornerRadius::ZERO, theme::ACCENT_DIM);
+                        } else if r.hovered() {
+                            p.rect_filled(rect, CornerRadius::ZERO, theme::CARD);
+                        }
+                        theme::led(&p, rect.left_center() + Vec2::new(10.0, 0.0), on, theme::GREEN);
+                        p.text(
+                            rect.left_center() + Vec2::new(22.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            ft.icon(),
+                            FontId::monospace(10.5),
+                            theme::DIM,
+                        );
+                        p.text(
+                            rect.left_center() + Vec2::new(46.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            &name,
+                            FontId::proportional(13.0),
+                            if sel { Color32::WHITE } else { theme::TEXT },
+                        );
+                        let go = Rect::from_min_size(rect.right_top() + Vec2::new(-30.0, 2.0), Vec2::new(26.0, 20.0));
+                        let gr = ui.interact(go, egui::Id::new(("fgo", id)), Sense::click());
+                        if r.hovered() || gr.hovered() || on {
+                            p.rect_stroke(
+                                go,
+                                theme::R,
+                                Stroke::new(1.0_f32, if gr.hovered() { theme::TEXT } else { theme::LINE }),
+                                egui::StrokeKind::Inside,
+                            );
+                            p.text(
+                                go.center(),
+                                Align2::CENTER_CENTER,
+                                if on { "■" } else { "▶" },
+                                FontId::proportional(11.0),
+                                if on { theme::GREEN } else { theme::TEXT },
+                            );
+                        }
+                        if gr.on_hover_text(t("fn.run_hint")).clicked() {
+                            app.engine.with(|s| s.toggle(id));
+                        } else if r.clicked() {
+                            app.fns.selected = Some(id);
+                        } else if r.double_clicked() {
+                            app.engine.with(|s| s.toggle(id));
+                        }
+                    }
+                }
+                if app.project.functions.is_empty() {
+                    theme::note(ui, &t("fn.empty"));
+                }
+            });
+        });
+    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 12, ..Default::default() })).show_inside(
+        ui,
+        |ui| {
+            let Some(id) = app.fns.selected else {
+                theme::note(ui, &t("fn.select_hint"));
+                return;
+            };
+            let Some(f) = app.project.function(id).cloned() else {
+                app.fns.selected = None;
+                return;
+            };
+            egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| editor(app, ui, f, running.contains(&id)));
+        },
+    );
+    if let Some(id) = app.fns.confirm_delete {
+        let name = app.function_name(Some(id));
+        let mut close = false;
+        egui::Modal::new(egui::Id::new("del_fn")).show(ui.ctx(), |ui| {
+            ui.heading(t("fn.delete_title"));
+            ui.label(crate::i18n::tf("fn.delete_text", &[("name", name)]));
+            ui.horizontal(|ui| {
+                if ui.add(egui::Button::new(RichText::new(t("common.delete")).color(Color32::WHITE)).fill(theme::RED)).clicked() {
+                    delete_function(app, id);
+                    close = true;
+                }
+                if ui.button(t("dlg.cancel")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if close {
+            app.fns.confirm_delete = None;
+        }
+    }
+}
+
+fn delete_function(app: &mut App, id: u32) {
+    app.engine.with(|s| s.stop(id));
+    app.project.functions.retain(|f| f.id != id);
+    for f in app.project.functions.iter_mut() {
+        match &mut f.body {
+            FunctionBody::Chaser { steps, .. } => steps.retain(|s| s.function != id),
+            FunctionBody::Collection { members } => members.retain(|m| *m != id),
+            _ => {}
+        }
+    }
+    for p in app.project.console.pages.iter_mut() {
+        for w in p.widgets.iter_mut() {
+            match &mut w.kind {
+                WidgetKind::Button { function, .. } if *function == Some(id) => *function = None,
+                WidgetKind::Slider { mode: SliderMode::Playback { function } | SliderMode::EffectSpeed { function }, .. }
+                    if *function == Some(id) =>
+                {
+                    *function = None
+                }
+                WidgetKind::CueList { chaser } if *chaser == Some(id) => *chaser = None,
+                _ => {}
+            }
+        }
+    }
+    app.fns.selected = None;
+    app.touch();
+}
+
+fn editor(app: &mut App, ui: &mut egui::Ui, mut f: Function, running: bool) {
+    let before = f.clone();
+    ui.horizontal(|ui| {
+        theme::tag(ui, f.ftype().icon(), theme::DIM);
+        ui.add(egui::TextEdit::singleline(&mut f.name).font(egui::TextStyle::Heading).desired_width(320.0));
+        ui.label(RichText::new(format!("{}  #{}", t(f.ftype().key()), f.id)).color(theme::DIM));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.add(egui::Button::new(RichText::new(t("common.delete")).color(theme::RED))).clicked() {
+                app.fns.confirm_delete = Some(f.id);
+            }
+            if ui.button(t("fn.duplicate")).clicked() {
+                let id = app.project.alloc_id();
+                let mut c = f.clone();
+                c.id = id;
+                c.name = format!("{} (2)", c.name);
+                app.project.functions.push(c);
+                app.fns.selected = Some(id);
+                app.touch();
+            }
+            let txt = if running { t("fn.stop") } else { t("fn.test") };
+            let b = egui::Button::new(RichText::new(txt).strong().color(if running { Color32::BLACK } else { theme::TEXT }))
+                .fill(if running { theme::GREEN } else { theme::CARD_HI })
+                .min_size(Vec2::new(80.0, 22.0));
+            if ui.add(b).on_hover_text(t("fn.test_hint")).clicked() {
+                let id = f.id;
+                app.engine.with(|s| s.toggle(id));
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        ui.label(t("fn.fade_in"));
+        ui.add(egui::DragValue::new(&mut f.fade_in).range(0.0..=600.0).speed(0.05).suffix(" s").max_decimals(2));
+        ui.label(t("fn.fade_out"));
+        ui.add(egui::DragValue::new(&mut f.fade_out).range(0.0..=600.0).speed(0.05).suffix(" s").max_decimals(2));
+    });
+    ui.add_space(6.0);
+    let fid = f.id;
+    match &mut f.body {
+        FunctionBody::Scene { values } => scene_editor(app, ui, fid, values),
+        FunctionBody::Chaser { steps, order, bpm_mode } => chaser_editor(app, ui, steps, order, bpm_mode),
+        FunctionBody::Effect(e) => effect_editor(app, ui, e),
+        FunctionBody::Collection { members } => collection_editor(app, ui, fid, members),
+    }
+    if f != before {
+        if let Some(m) = app.project.function_mut(f.id) {
+            *m = f;
+        }
+        app.touch();
+    }
+}
+
+fn scene_editor(app: &mut App, ui: &mut egui::Ui, fid: u32, values: &mut Vec<SceneValue>) {
+    {
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(t("scene.capture")).on_hover_text(t("scene.capture_hint")).clicked() {
+                let out = app.engine.with(|s| s.output.clone());
+                let mut ids: Vec<u32> = values.iter().map(|v| v.fixture).collect();
+                ids.dedup();
+                if ids.is_empty() {
+                    ids = app.project.fixtures.iter().map(|f| f.id).collect();
+                }
+                values.clear();
+                for id in ids {
+                    let Some(fx) = app.project.fixture(id) else { continue };
+                    for ch in 0..fx.channels.len() {
+                        let a = fx.address as usize - 1 + ch;
+                        if a < 512 {
+                            let v = out.get(fx.universe).map(|u| u[a]).unwrap_or(0);
+                            values.push(SceneValue { fixture: id, channel: ch as u16, value: v });
+                        }
+                    }
+                }
+            }
+            if ui.button(t("scene.zero")).clicked() {
+                for v in values.iter_mut() {
+                    v.value = 0;
+                }
+            }
+            if ui.button(t("scene.full")).on_hover_text(t("scene.full_hint")).clicked() {
+                for v in values.iter_mut() {
+                    let kind = app.project.fixture(v.fixture).and_then(|f| f.channels.get(v.channel as usize)).map(|c| c.kind);
+                    if kind == Some(ChannelKind::Dimmer) {
+                        v.value = 255;
+                    }
+                }
+            }
+            theme::hint(ui, &t("scene.hint"));
+        });
+    }
+    ui.add_space(6.0);
+    let fixtures = app.project.fixtures.clone();
+    ui.collapsing(t("scene.fixtures"), |ui| {
+        if fixtures.is_empty() {
+            theme::note(ui, &t("scene.no_fixtures"));
+        }
+        ui.horizontal_wrapped(|ui| {
+            for fx in &fixtures {
+                let mut on = values.iter().any(|v| v.fixture == fx.id);
+                if ui.checkbox(&mut on, &fx.name).changed() {
+                    if on {
+                        for (i, c) in fx.channels.iter().enumerate() {
+                            values.push(SceneValue { fixture: fx.id, channel: i as u16, value: c.default });
+                        }
+                    } else {
+                        values.retain(|v| v.fixture != fx.id);
+                    }
+                }
+            }
+        });
+    });
+    let _ = fid;
+    for fx in &fixtures {
+        if !values.iter().any(|v| v.fixture == fx.id) {
+            continue;
+        }
+        egui::CollapsingHeader::new(RichText::new(format!("{}   U{} @{}", fx.name, fx.universe + 1, fx.address)).strong())
+            .id_salt(("scfx", fx.id))
+            .default_open(true)
+            .show(ui, |ui| {
+                let (r, g, b) = (fx.find(ChannelKind::Red), fx.find(ChannelKind::Green), fx.find(ChannelKind::Blue));
+                if let (Some(r), Some(g), Some(b)) = (r, g, b) {
+                    let get = |ch: usize, vals: &Vec<SceneValue>| {
+                        vals.iter().find(|v| v.fixture == fx.id && v.channel == ch as u16).map(|v| v.value).unwrap_or(0)
+                    };
+                    let mut c = [get(r, values), get(g, values), get(b, values)];
+                    ui.horizontal(|ui| {
+                        ui.label(t("scene.color"));
+                        if egui::color_picker::color_edit_button_srgb(ui, &mut c).changed() {
+                            for (ch, v) in [(r, c[0]), (g, c[1]), (b, c[2])] {
+                                set_value(values, fx.id, ch as u16, Some(v));
+                            }
+                        }
+                    });
+                }
+                egui::Grid::new(("scgrid", fx.id)).num_columns(4).spacing([10.0, 4.0]).show(ui, |ui| {
+                    for (i, c) in fx.channels.iter().enumerate() {
+                        let cur = values.iter().find(|v| v.fixture == fx.id && v.channel == i as u16).map(|v| v.value);
+                        let mut on = cur.is_some();
+                        let (rect, _) = ui.allocate_exact_size(Vec2::new(4.0, 14.0), Sense::hover());
+                        ui.painter().rect_filled(rect, CornerRadius::ZERO, theme::rgb(c.kind.color()));
+                        if ui.checkbox(&mut on, format!("{}. {}", i + 1, c.name)).on_hover_text(t("scene.include_hint")).changed() {
+                            set_value(values, fx.id, i as u16, if on { Some(c.default) } else { None });
+                        }
+                        let mut v = cur.unwrap_or(0) as f32;
+                        let r = ui.add_enabled(on, egui::Slider::new(&mut v, 0.0..=255.0).step_by(1.0).trailing_fill(true));
+                        if r.changed() {
+                            set_value(values, fx.id, i as u16, Some(v as u8));
+                        }
+                        if !c.capabilities.is_empty() && on {
+                            let label = c
+                                .capabilities
+                                .iter()
+                                .find(|cap| (cap.min..=cap.max).contains(&(v as u8)))
+                                .map(|cap| cap.name.clone())
+                                .unwrap_or_default();
+                            egui::ComboBox::from_id_salt(("cap", fx.id, i)).width(170.0).selected_text(label).show_ui(ui, |ui| {
+                                for cap in &c.capabilities {
+                                    if ui.selectable_label(false, format!("{}–{}  {}", cap.min, cap.max, cap.name)).clicked() {
+                                        set_value(values, fx.id, i as u16, Some(cap.min));
+                                    }
+                                }
+                            });
+                        } else {
+                            ui.label("");
+                        }
+                        ui.end_row();
+                    }
+                });
+            });
+    }
+}
+
+fn set_value(values: &mut Vec<SceneValue>, fixture: u32, channel: u16, v: Option<u8>) {
+    match v {
+        Some(v) => match values.iter_mut().find(|x| x.fixture == fixture && x.channel == channel) {
+            Some(x) => x.value = v,
+            None => values.push(SceneValue { fixture, channel, value: v }),
+        },
+        None => values.retain(|x| !(x.fixture == fixture && x.channel == channel)),
+    }
+}
+
+fn chaser_editor(app: &mut App, ui: &mut egui::Ui, steps: &mut Vec<ChaserStep>, order: &mut RunOrder, bpm_mode: &mut bool) {
+    let cur = app.fns.selected.and_then(|id| app.engine.with(|s| s.current_step(id)));
+    {
+        ui.horizontal(|ui| {
+            ui.label(t("chaser.order"));
+            egui::ComboBox::from_id_salt("order").selected_text(t(order.key())).show_ui(ui, |ui| {
+                for o in RunOrder::ALL {
+                    ui.selectable_value(order, o, t(o.key()));
+                }
+            });
+            ui.checkbox(bpm_mode, t("chaser.bpm_mode")).on_hover_text(t("chaser.bpm_hint"));
+            theme::hint(ui, &t("chaser.hint"));
+        });
+    }
+    ui.add_space(6.0);
+    let scenes: Vec<(u32, String)> =
+        app.project.functions.iter().filter(|f| f.ftype() == FunctionType::Scene).map(|f| (f.id, f.name.clone())).collect();
+    let unit = if *bpm_mode { t("chaser.beats") } else { "s".to_string() };
+    let mut remove = None;
+    let mut swap = None;
+    egui::Grid::new("steps").striped(true).num_columns(6).spacing([10.0, 4.0]).show(ui, |ui| {
+        ui.label(RichText::new("#").color(theme::DIM));
+        ui.label(RichText::new(t("chaser.scene")).color(theme::DIM));
+        ui.label(RichText::new(t("chaser.fade")).color(theme::DIM));
+        ui.label(RichText::new(t("chaser.hold")).color(theme::DIM));
+        ui.label(RichText::new(t("chaser.note")).color(theme::DIM));
+        ui.label("");
+        ui.end_row();
+        let n = steps.len();
+        for (i, s) in steps.iter_mut().enumerate() {
+            let active = cur == Some(i);
+            ui.label(RichText::new(format!("{}", i + 1)).color(if active { theme::ACCENT } else { theme::TEXT }).strong());
+            let name = scenes.iter().find(|x| x.0 == s.function).map(|x| x.1.clone()).unwrap_or_else(|| t("common.missing"));
+            egui::ComboBox::from_id_salt(("st", i)).width(200.0).selected_text(name).show_ui(ui, |ui| {
+                for (id, n) in &scenes {
+                    ui.selectable_value(&mut s.function, *id, n);
+                }
+            });
+            ui.add(egui::DragValue::new(&mut s.fade).range(0.0..=600.0).speed(0.05).max_decimals(2).suffix(format!(" {unit}")));
+            ui.add(egui::DragValue::new(&mut s.hold).range(0.0..=3600.0).speed(0.05).max_decimals(2).suffix(format!(" {unit}")))
+                .on_hover_text(t("chaser.hold_hint"));
+            ui.add(egui::TextEdit::singleline(&mut s.note).desired_width(140.0));
+            ui.horizontal(|ui| {
+                if i > 0 && ui.small_button("↑").clicked() {
+                    swap = Some((i, i - 1));
+                }
+                if i + 1 < n && ui.small_button("↓").clicked() {
+                    swap = Some((i, i + 1));
+                }
+                if ui.small_button("✖").clicked() {
+                    remove = Some(i);
+                }
+            });
+            ui.end_row();
+        }
+    });
+    if let Some((a, b)) = swap {
+        steps.swap(a, b);
+    }
+    if let Some(i) = remove {
+        steps.remove(i);
+    }
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let (fade, hold) = steps.last().map(|s| (s.fade, s.hold)).unwrap_or((0.0, 1.0));
+        if ui.button(t("chaser.add_step")).clicked() {
+            if let Some((id, _)) = scenes.first() {
+                steps.push(ChaserStep { function: *id, fade, hold, note: String::new() });
+            }
+        }
+        if ui.button(t("chaser.add_all")).clicked() {
+            for (id, _) in &scenes {
+                steps.push(ChaserStep { function: *id, fade, hold, note: String::new() });
+            }
+        }
+        if ui.button(t("chaser.set_all")).on_hover_text(t("chaser.set_all_hint")).clicked() {
+            for s in steps.iter_mut() {
+                s.fade = fade;
+                s.hold = hold;
+            }
+        }
+    });
+    if scenes.is_empty() {
+        theme::note(ui, &t("chaser.no_scenes"));
+    }
+}
+
+fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
+    ui.horizontal(|ui| {
+        ui.label(t("fx.type"));
+        egui::ComboBox::from_id_salt("fxkind").width(220.0).selected_text(t(e.kind.key())).show_ui(ui, |ui| {
+            for (g, key) in [
+                (EffectGroup::Intensity, "fx.group_intensity"),
+                (EffectGroup::Color, "fx.group_color"),
+                (EffectGroup::Movement, "fx.group_move"),
+            ] {
+                ui.label(RichText::new(t(key)).color(theme::DIM).small());
+                for k in EffectKind::ALL.into_iter().filter(|k| k.group() == g) {
+                    if ui.selectable_label(e.kind == k, t(k.key())).clicked() && e.kind != k {
+                        let old_group = e.kind.group();
+                        e.kind = k;
+                        e.speed = k.default_speed();
+                        if old_group != g && g == EffectGroup::Intensity {
+                            e.color_a = [255, 255, 255];
+                        } else if old_group == EffectGroup::Intensity && g == EffectGroup::Color {
+                            e.color_a = [255, 40, 160];
+                        }
+                    }
+                }
+            }
+        });
+    });
+    theme::note(ui, &t(&format!("{}.desc", e.kind.key())));
+    ui.add_space(6.0);
+    preview(ui, app, e);
+    ui.add_space(6.0);
+    ui.columns(2, |cols| {
+        let ui = &mut cols[0];
+        theme::section(ui, &t("fx.params"));
+        egui::Grid::new("fxp").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
+            ui.label(t("fx.sync"));
+            ui.checkbox(&mut e.bpm_sync, t("fx.sync_bpm"));
+            ui.end_row();
+            if e.bpm_sync {
+                ui.label(t("fx.beats"));
+                ui.add(egui::Slider::new(&mut e.beats, 0.25..=32.0).logarithmic(true).suffix(format!(" {}", t("chaser.beats"))));
+            } else {
+                ui.label(t("fx.speed"));
+                ui.add(egui::Slider::new(&mut e.speed, 0.01..=20.0).logarithmic(true).suffix(" Hz"));
+            }
+            ui.end_row();
+            ui.label(t("fx.spread")).on_hover_text(t("fx.spread_hint"));
+            ui.add(egui::Slider::new(&mut e.spread, 0.0..=1.0));
+            ui.end_row();
+            ui.label(t("fx.reverse"));
+            ui.checkbox(&mut e.reverse, "");
+            ui.end_row();
+            if e.kind.group() != EffectGroup::Movement {
+                ui.label(t("fx.width")).on_hover_text(t("fx.width_hint"));
+                ui.add(egui::Slider::new(&mut e.width, 0.01..=1.0));
+                ui.end_row();
+            }
+            if e.kind.group() == EffectGroup::Movement {
+                ui.label(t("fx.size"));
+                ui.add(egui::Slider::new(&mut e.size, 0.0..=1.0));
+                ui.end_row();
+                ui.label(t("fx.center_x"));
+                ui.add(egui::Slider::new(&mut e.center_x, 0.0..=1.0));
+                ui.end_row();
+                ui.label(t("fx.center_y"));
+                ui.add(egui::Slider::new(&mut e.center_y, 0.0..=1.0));
+                ui.end_row();
+            } else {
+                ui.label(if e.kind.group() == EffectGroup::Intensity { t("fx.color_rgb") } else { t("fx.color_a") });
+                egui::color_picker::color_edit_button_srgb(ui, &mut e.color_a);
+                ui.end_row();
+                if matches!(e.kind, EffectKind::ColorFade | EffectKind::ColorChase) {
+                    ui.label(t("fx.color_b"));
+                    egui::color_picker::color_edit_button_srgb(ui, &mut e.color_b);
+                    ui.end_row();
+                }
+                if e.kind.group() == EffectGroup::Color {
+                    ui.label(t("fx.open_dimmer")).on_hover_text(t("fx.open_dimmer_hint"));
+                    ui.checkbox(&mut e.open_dimmer, "");
+                    ui.end_row();
+                }
+                ui.label(t("fx.use_white")).on_hover_text(t("fx.use_white_hint"));
+                ui.checkbox(&mut e.use_white, "");
+                ui.end_row();
+            }
+        });
+        let ui = &mut cols[1];
+        theme::section(ui, &t("fx.fixtures"));
+        let need: &[ChannelKind] = match e.kind.group() {
+            EffectGroup::Movement => &[ChannelKind::Pan, ChannelKind::Tilt],
+            EffectGroup::Color => &[ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue],
+            EffectGroup::Intensity => &[],
+        };
+        ui.horizontal(|ui| {
+            if ui.small_button(t("fx.all")).clicked() {
+                e.fixtures =
+                    app.project.fixtures.iter().filter(|f| need.is_empty() || need.iter().any(|k| f.has(*k))).map(|f| f.id).collect();
+            }
+            if ui.small_button(t("fx.none")).clicked() {
+                e.fixtures.clear();
+            }
+            theme::hint(ui, &t("fx.order_hint"));
+        });
+        let mut swap = None;
+        let mut remove = None;
+        let n = e.fixtures.len();
+        for (i, id) in e.fixtures.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(format!("{}.", i + 1)).color(theme::DIM));
+                ui.label(app.project.fixture(*id).map(|f| f.name.clone()).unwrap_or_else(|| t("common.missing")));
+                if i > 0 && ui.small_button("↑").clicked() {
+                    swap = Some((i, i - 1));
+                }
+                if i + 1 < n && ui.small_button("↓").clicked() {
+                    swap = Some((i, i + 1));
+                }
+                if ui.small_button("✖").clicked() {
+                    remove = Some(i);
+                }
+            });
+        }
+        if let Some((a, b)) = swap {
+            e.fixtures.swap(a, b);
+        }
+        if let Some(i) = remove {
+            e.fixtures.remove(i);
+        }
+        let others: Vec<(u32, String)> = app
+            .project
+            .fixtures
+            .iter()
+            .filter(|f| !e.fixtures.contains(&f.id) && (need.is_empty() || need.iter().any(|k| f.has(*k))))
+            .map(|f| (f.id, f.name.clone()))
+            .collect();
+        if !others.is_empty() {
+            egui::ComboBox::from_id_salt("fx_add").selected_text(t("fx.add_fixture")).show_ui(ui, |ui| {
+                for (id, name) in others {
+                    if ui.selectable_label(false, name).clicked() {
+                        e.fixtures.push(id);
+                    }
+                }
+            });
+        }
+    });
+}
+
+fn preview(ui: &mut egui::Ui, app: &App, e: &EffectParams) {
+    let time = ui.input(|i| i.time);
+    let bpm = app.engine.with(|s| s.bpm) as f64;
+    let phase = if e.bpm_sync { time * bpm / 60.0 / e.beats.max(0.0625) as f64 } else { time * e.speed as f64 };
+    let n = e.fixtures.len().max(1).min(32);
+    let h = if e.kind.group() == EffectGroup::Movement { 180.0 } else { 70.0 };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(760.0), h), Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, theme::R, theme::BG);
+    p.rect_stroke(rect, theme::R, Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Inside);
+    p.text(rect.left_top() + Vec2::new(8.0, 6.0), Align2::LEFT_TOP, t("fx.preview"), FontId::proportional(10.5), theme::DIM);
+    if e.kind.group() == EffectGroup::Movement {
+        let area = Rect::from_center_size(rect.center(), Vec2::splat(h - 20.0));
+        p.rect_stroke(area, theme::R, Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Inside);
+        for i in 0..n {
+            let mut trail = Vec::new();
+            for k in 0..40 {
+                let s = effects::sample(e, phase - k as f64 * 0.01, i, n);
+                trail
+                    .push(Pos2::new(area.left() + s.pan.unwrap_or(0.5) * area.width(), area.top() + s.tilt.unwrap_or(0.5) * area.height()));
+            }
+            p.add(egui::Shape::line(trail.clone(), Stroke::new(1.0_f32, theme::ACCENT.gamma_multiply(0.3))));
+            p.rect_filled(
+                Rect::from_center_size(trail[0], Vec2::splat(8.0)),
+                CornerRadius::same(1),
+                theme::ACCENT.lerp_to_gamma(theme::BLUE, i as f32 / n as f32),
+            );
+        }
+    } else {
+        let gap = 8.0;
+        let size = ((rect.width() - 40.0) / n as f32 - gap).clamp(8.0, 44.0);
+        let total = n as f32 * (size + gap);
+        let x0 = rect.center().x - total / 2.0 + size / 2.0;
+        for i in 0..n {
+            let s = effects::sample(e, phase, i, n);
+            let base = s.rgb.unwrap_or([e.color_a[0] as f32 / 255.0, e.color_a[1] as f32 / 255.0, e.color_a[2] as f32 / 255.0]);
+            let k = s.intensity.unwrap_or(1.0);
+            let c = Color32::from_rgb((base[0] * k * 255.0) as u8, (base[1] * k * 255.0) as u8, (base[2] * k * 255.0) as u8);
+            let center = Pos2::new(x0 + i as f32 * (size + gap), rect.center().y + 6.0);
+            let cell = Rect::from_center_size(center, Vec2::splat(size));
+            p.rect_filled(cell, theme::R, c);
+            p.rect_stroke(cell, theme::R, Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Outside);
+        }
+    }
+    ui.ctx().request_repaint();
+}
+
+fn collection_editor(app: &mut App, ui: &mut egui::Ui, fid: u32, members: &mut Vec<u32>) {
+    theme::hint(ui, &t("collection.hint"));
+    ui.add_space(4.0);
+    let all: Vec<(u32, String, FunctionType)> =
+        app.project.functions.iter().filter(|f| f.id != fid).map(|f| (f.id, f.name.clone(), f.ftype())).collect();
+    for (id, name, ft) in all {
+        let mut on = members.contains(&id);
+        if ui.checkbox(&mut on, format!("{}  {}", ft.icon(), name)).changed() {
+            if on {
+                members.push(id);
+            } else {
+                members.retain(|m| *m != id);
+            }
+        }
+    }
+}

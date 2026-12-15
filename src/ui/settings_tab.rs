@@ -1,0 +1,427 @@
+use super::{changelog_line, theme, App, HotkeyTarget};
+use crate::changelog;
+use crate::diag::{self, Level};
+use crate::i18n::{self, t, tf};
+use crate::model::*;
+use crate::settings;
+use crate::update::{self, REPO, VERSION};
+use egui::{Color32, RichText};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    General,
+    Hotkeys,
+    Diagnostics,
+    Updates,
+    About,
+}
+
+#[derive(Default)]
+pub struct State {
+    pub page: Page,
+    show_info: bool,
+}
+
+pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    egui::SidePanel::left("set_nav")
+        .resizable(false)
+        .exact_width(200.0)
+        .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(4)))
+        .show_inside(ui, |ui| {
+            for (p, key) in [
+                (Page::General, "settings.general"),
+                (Page::Hotkeys, "settings.hotkeys"),
+                (Page::Diagnostics, "settings.diagnostics"),
+                (Page::Updates, "settings.updates"),
+                (Page::About, "settings.about"),
+            ] {
+                let sel = app.st.page == p;
+                let mut txt = t(key);
+                if p == Page::Diagnostics {
+                    let (e, w) = diag::counts();
+                    let n = e + w + app.conflicts.iter().filter(|c| c.level != Level::Info).count();
+                    if n > 0 {
+                        txt = format!("{txt}  ({n})");
+                    }
+                }
+                let (rect, r) = ui.allocate_exact_size(egui::vec2(192.0, 28.0), egui::Sense::click());
+                let pnt = ui.painter();
+                if sel {
+                    pnt.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD_HI);
+                    pnt.rect_filled(
+                        egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height())),
+                        egui::CornerRadius::ZERO,
+                        theme::ACCENT,
+                    );
+                } else if r.hovered() {
+                    pnt.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD);
+                }
+                pnt.text(
+                    rect.left_center() + egui::vec2(12.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    txt,
+                    egui::FontId::proportional(13.0),
+                    if sel { Color32::WHITE } else { theme::TEXT },
+                );
+                if r.clicked() {
+                    app.st.page = p;
+                }
+            }
+        });
+    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 16, ..Default::default() })).show_inside(
+        ui,
+        |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| match app.st.page {
+                Page::General => general(app, ui),
+                Page::Hotkeys => hotkeys(app, ui),
+                Page::Diagnostics => diagnostics(app, ui),
+                Page::Updates => updates(app, ui),
+                Page::About => about(app, ui),
+            });
+        },
+    );
+}
+
+fn general(app: &mut App, ui: &mut egui::Ui) {
+    ui.heading(t("settings.general"));
+    ui.add_space(6.0);
+    let before = app.settings.clone();
+    egui::Grid::new("gen").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+        ui.label(t("settings.language"));
+        let langs = i18n::languages();
+        let cur = langs.iter().find(|l| l.0 == app.settings.language).map(|l| l.1.clone()).unwrap_or_else(|| app.settings.language.clone());
+        egui::ComboBox::from_id_salt("lang").selected_text(cur).show_ui(ui, |ui| {
+            for (code, name) in &langs {
+                if ui.selectable_label(app.settings.language == *code, name).clicked() {
+                    app.settings.language = code.clone();
+                    i18n::set_language(code);
+                    app.rev += 1;
+                }
+            }
+        });
+        ui.end_row();
+        ui.label(t("settings.scale"));
+        ui.add(
+            egui::Slider::new(&mut app.settings.ui_scale, 0.8..=1.6).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+        );
+        ui.end_row();
+        ui.label(t("settings.rate")).on_hover_text(t("settings.rate_hint"));
+        ui.add(egui::Slider::new(&mut app.settings.engine_rate, 20.0..=60.0).step_by(1.0).suffix(" Hz"));
+        ui.end_row();
+        ui.label(t("settings.open_last"));
+        ui.checkbox(&mut app.settings.open_last, "");
+        ui.end_row();
+        ui.label(t("settings.qlc_fixtures")).on_hover_text(t("settings.qlc_fixtures_hint"));
+        ui.checkbox(&mut app.settings.load_qlc_fixtures, "");
+        ui.end_row();
+        ui.label(t("settings.osc_control")).on_hover_text(t("settings.osc_control_hint"));
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut app.settings.osc_control, "");
+            ui.add_enabled(app.settings.osc_control, egui::DragValue::new(&mut app.settings.osc_control_port).range(1024..=65535));
+        });
+        ui.end_row();
+    });
+    if app.settings != before {
+        app.settings.save();
+        app.sync_engine_settings();
+    }
+    ui.add_space(12.0);
+    theme::section(ui, &t("settings.folders"));
+    ui.horizontal(|ui| {
+        if ui.button(t("settings.open_data")).clicked() {
+            let d = settings::data_dir();
+            let _ = std::fs::create_dir_all(&d);
+            let _ = open::that(d);
+        }
+        if ui.button(t("settings.export_lang")).on_hover_text(t("settings.export_lang_hint")).clicked() {
+            let dir = settings::data_dir().join("lang");
+            let _ = std::fs::create_dir_all(&dir);
+            let mut keys = i18n::english_keys();
+            keys.sort();
+            let map: serde_json::Map<String, serde_json::Value> = keys
+                .into_iter()
+                .map(|k| {
+                    let v = if k == "_code" {
+                        "xx".to_string()
+                    } else if k == "_name" {
+                        "New language".to_string()
+                    } else {
+                        i18n::t_in("en", &k)
+                    };
+                    (k, serde_json::Value::String(v))
+                })
+                .collect();
+            let path = dir.join("template.json.txt");
+            match serde_json::to_string_pretty(&map)
+                .map_err(|e| e.to_string())
+                .and_then(|s| std::fs::write(&path, s).map_err(|e| e.to_string()))
+            {
+                Ok(()) => {
+                    let _ = open::that(&dir);
+                }
+                Err(e) => app.message = Some((t("settings.export_lang"), e)),
+            }
+        }
+    });
+    ui.add_space(4.0);
+    theme::note(ui, &t("settings.lang_hint"));
+}
+
+fn hotkeys(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.heading(t("settings.hotkeys"));
+        theme::hint(ui, &t("hotkeys.hint"));
+    });
+    ui.add_space(6.0);
+    theme::section(ui, &t("hotkeys.global"));
+    let mut remove = None;
+    let n = app.project.hotkeys.len();
+    egui::Grid::new("ghk").num_columns(3).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
+        for i in 0..n {
+            let mut action = app.project.hotkeys[i].action;
+            egui::ComboBox::from_id_salt(("ga", i)).width(220.0).selected_text(t(action.key())).show_ui(ui, |ui| {
+                for a in GlobalAction::ALL {
+                    ui.selectable_value(&mut action, a, t(a.key()));
+                }
+            });
+            if action != app.project.hotkeys[i].action {
+                app.project.hotkeys[i].action = action;
+                app.touch();
+            }
+            let capturing = app.capture_hotkey == Some(HotkeyTarget::Global(i));
+            let txt = if capturing { t("vc.press_key") } else { app.project.hotkeys[i].hotkey.label() };
+            if ui
+                .add(
+                    egui::Button::new(RichText::new(txt).color(if capturing { theme::ACCENT } else { theme::TEXT }))
+                        .min_size(egui::vec2(140.0, 26.0)),
+                )
+                .clicked()
+            {
+                app.capture_hotkey = Some(HotkeyTarget::Global(i));
+            }
+            if ui.small_button("✖").clicked() {
+                remove = Some(i);
+            }
+            ui.end_row();
+        }
+    });
+    if let Some(i) = remove {
+        app.project.hotkeys.remove(i);
+        app.touch();
+    }
+    if ui.button(t("hotkeys.add")).clicked() {
+        app.project
+            .hotkeys
+            .push(GlobalHotkey { action: GlobalAction::Blackout, hotkey: Hotkey { key: "F1".into(), ..Default::default() } });
+        let i = app.project.hotkeys.len() - 1;
+        app.capture_hotkey = Some(HotkeyTarget::Global(i));
+        app.touch();
+    }
+    ui.add_space(12.0);
+    theme::section(ui, &t("hotkeys.widgets"));
+    let mut any = false;
+    egui::Grid::new("whk").num_columns(3).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
+        for p in &app.project.console.pages {
+            for w in &p.widgets {
+                if let Some(h) = &w.hotkey {
+                    any = true;
+                    ui.label(RichText::new(h.label()).strong().color(theme::ACCENT));
+                    ui.label(&w.caption);
+                    ui.label(RichText::new(&p.name).color(theme::DIM));
+                    ui.end_row();
+                }
+            }
+        }
+    });
+    if !any {
+        theme::note(ui, &t("hotkeys.none"));
+    }
+    let clashes: Vec<String> = app
+        .conflicts
+        .iter()
+        .filter(|c| c.text.contains('+') || c.text.to_lowercase().contains("hotkey") || c.text.to_lowercase().contains("taste"))
+        .map(|c| c.text.clone())
+        .collect();
+    for c in clashes {
+        ui.label(RichText::new(c).color(theme::YELLOW));
+    }
+}
+
+fn encode(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => o.push(b as char),
+            _ => o.push_str(&format!("%{b:02X}")),
+        }
+    }
+    o
+}
+
+pub fn report(app: &App) -> String {
+    let (_, entries) = diag::snapshot();
+    let mut s = String::new();
+    s.push_str(&format!("**Nyrex Magic DMX** {VERSION}\nOS: {} {}\n", std::env::consts::OS, std::env::consts::ARCH));
+    s.push_str(&format!(
+        "Universes: {} · Fixtures: {} · Functions: {} · Widgets: {}\n\n",
+        app.project.universes.len(),
+        app.project.fixtures.len(),
+        app.project.functions.len(),
+        app.project.console.pages.iter().map(|p| p.widgets.len()).sum::<usize>()
+    ));
+    if !app.conflicts.is_empty() {
+        s.push_str("### Conflicts\n");
+        for c in &app.conflicts {
+            s.push_str(&format!("- [{:?}] {}\n", c.level, c.text));
+        }
+        s.push('\n');
+    }
+    s.push_str("### Log\n```\n");
+    for e in entries.iter().rev().filter(|e| e.level != Level::Info).take(40).collect::<Vec<_>>().into_iter().rev() {
+        s.push_str(&format!(
+            "{} {:?} {:?} {}{}\n",
+            diag::format_time(e.time),
+            e.level,
+            e.category,
+            e.message,
+            if e.count > 1 { format!(" (x{})", e.count) } else { String::new() }
+        ));
+    }
+    s.push_str("```\n");
+    s
+}
+
+fn diagnostics(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.heading(t("settings.diagnostics"));
+        theme::hint(ui, &t("diag.hint"));
+    });
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(t("diag.copy")).clicked() {
+            ui.ctx().copy_text(report(app));
+        }
+        if ui.add(theme::primary(t("diag.github"))).on_hover_text(t("diag.github_hint")).clicked() {
+            let mut body = report(app);
+            body.push_str("\n### What happened?\n\n");
+            if body.len() > 6000 {
+                body.truncate(6000);
+            }
+            let url =
+                format!("https://github.com/{REPO}/issues/new?title={}&body={}", encode(&format!("[Bug] v{VERSION}: ")), encode(&body));
+            let _ = open::that(url);
+        }
+        if ui.button(t("diag.open_logs")).clicked() {
+            if let Some(dir) = diag::log_file().and_then(|p| p.parent().map(|d| d.to_path_buf())) {
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = open::that(dir);
+            }
+        }
+        if ui.button(t("diag.clear")).clicked() {
+            diag::clear();
+        }
+        ui.checkbox(&mut app.st.show_info, t("diag.show_info"));
+    });
+    ui.add_space(8.0);
+    theme::section(ui, &t("diag.conflicts"));
+    if app.conflicts.is_empty() {
+        ui.label(RichText::new(t("diag.no_conflicts")).color(theme::GREEN));
+    }
+    for c in &app.conflicts {
+        let (icon, col) = match c.level {
+            Level::Error => (t("level.error"), theme::RED),
+            Level::Warning => (t("level.warning"), theme::YELLOW),
+            Level::Info => (t("level.info"), theme::BLUE),
+        };
+        ui.horizontal_top(|ui| {
+            theme::tag(ui, &icon.to_uppercase(), col);
+            ui.add(egui::Label::new(RichText::new(&c.text)).wrap());
+        });
+    }
+    ui.add_space(10.0);
+    theme::section(ui, &t("diag.log"));
+    let (_, entries) = diag::snapshot();
+    let shown: Vec<_> = entries.iter().rev().filter(|e| app.st.show_info || e.level != Level::Info).collect();
+    if shown.is_empty() {
+        ui.label(RichText::new(t("diag.no_errors")).color(theme::GREEN));
+    }
+    egui::Grid::new("log").num_columns(4).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
+        for e in shown.into_iter().take(300) {
+            let col = match e.level {
+                Level::Error => theme::RED,
+                Level::Warning => theme::YELLOW,
+                Level::Info => theme::DIM,
+            };
+            ui.label(RichText::new(diag::format_time(e.time)).small().color(theme::DIM));
+            ui.label(RichText::new(t(&format!("level.{:?}", e.level).to_lowercase())).small().color(col));
+            ui.label(RichText::new(t(e.category.key())).small().color(theme::DIM));
+            let msg = if e.count > 1 { format!("{}  (×{})", e.message, e.count) } else { e.message.clone() };
+            ui.add(egui::Label::new(RichText::new(msg).small()).wrap());
+            ui.end_row();
+        }
+    });
+}
+
+fn updates(app: &mut App, ui: &mut egui::Ui) {
+    ui.heading(t("settings.updates"));
+    ui.add_space(6.0);
+    ui.label(tf("updates.current", &[("v", VERSION.to_string())]));
+    let state = app.updater.get();
+    let (txt, col) = match &state {
+        update::State::Idle => (t("updates.idle"), theme::DIM),
+        update::State::Checking => (t("updates.checking"), theme::DIM),
+        update::State::UpToDate => (t("updates.uptodate"), theme::GREEN),
+        update::State::Available(r) => (tf("updates.available", &[("v", r.version.clone())]), theme::ACCENT),
+        update::State::Downloading { .. } => (t("update.downloading"), theme::ACCENT),
+        update::State::Ready { .. } => (t("update.installing"), theme::ACCENT),
+        update::State::Failed(e) => (format!("{}: {e}", t("updates.failed")), theme::RED),
+    };
+    ui.label(RichText::new(txt).color(col));
+    ui.horizontal(|ui| {
+        if ui.button(t("updates.check")).clicked() {
+            app.updater.check();
+        }
+        if let update::State::Available(_) = state {
+            if ui.add(theme::primary(t("update.now"))).clicked() {
+                app.settings.skipped_version = None;
+                app.update_hidden = false;
+            }
+        }
+    });
+    let mut auto = app.settings.auto_update;
+    if ui.checkbox(&mut auto, t("updates.auto")).changed() {
+        app.settings.auto_update = auto;
+        app.settings.save();
+    }
+    ui.add_space(12.0);
+    theme::section(ui, &t("updates.history"));
+    for v in changelog::versions(&app.settings.language) {
+        ui.label(RichText::new(format!("v{}  {}", v.version, v.date)).strong());
+        for e in &v.entries {
+            changelog_line(ui, e);
+        }
+        ui.add_space(8.0);
+    }
+}
+
+fn about(app: &mut App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        if let Some(l) = &app.logo {
+            ui.add(egui::Image::new(l).fit_to_exact_size(egui::vec2(72.0, 72.0)));
+        }
+        ui.vertical(|ui| {
+            ui.label(RichText::new("Nyrex Magic DMX").size(24.0).strong());
+            ui.label(RichText::new(format!("v{VERSION}")).color(theme::DIM));
+            ui.label(t("about.by"));
+        });
+    });
+    ui.add_space(10.0);
+    ui.label(t("about.text"));
+    ui.add_space(6.0);
+    ui.hyperlink_to("github.com/MarlonXDev/Nyrex-Magic-DMX", format!("https://github.com/{REPO}"));
+    ui.add_space(10.0);
+    theme::section(ui, &t("about.license"));
+    ui.label(t("about.license_text"));
+    ui.label(RichText::new(t("about.thanks")).color(theme::DIM));
+}

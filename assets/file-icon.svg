@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1F2229"/>
+      <stop offset="1" stop-color="#111217"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="190" y1="150" x2="330" y2="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC15C"/>
+      <stop offset="0.5" stop-color="#FF7A2F"/>
+      <stop offset="1" stop-color="#FF2E7A"/>
+    </linearGradient>
+  </defs>
+  <path d="M112 24 H336 L432 120 V456 A32 32 0 0 1 400 488 H112 A32 32 0 0 1 80 456 V56 A32 32 0 0 1 112 24 Z" fill="url(#pg)" stroke="#353946" stroke-width="4"/>
+  <path d="M336 24 V96 A24 24 0 0 0 360 120 H432 Z" fill="#2E323C"/>
+  <path d="M196 156 L218 156 L330 316 L288 316 Z" fill="url(#beam)"/>
+  <rect x="182" y="150" width="34" height="170" rx="9" fill="#ECEEF3"/>
+  <rect x="300" y="150" width="34" height="170" rx="9" fill="#ECEEF3"/>
+  <rect x="140" y="370" width="232" height="66" rx="14" fill="#FF7A2F"/>
+  <text x="256" y="418" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="44" fill="#121318" letter-spacing="3">NMDX</text>
+</svg>
