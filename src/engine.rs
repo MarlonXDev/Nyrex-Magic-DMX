@@ -112,6 +112,7 @@ pub struct Shared {
     origin: Instant,
     loopback: Vec<[u8; 512]>,
     rng: u64,
+    last_project: Option<Arc<Project>>,
 }
 
 impl Shared {
@@ -341,7 +342,16 @@ impl Shared {
         self.output.resize(n, [0; 512]);
         let alive: Vec<u32> = p.functions.iter().map(|f| f.id).collect();
         self.runs.retain(|r| alive.contains(&r.fid));
+        self.last_project = Some(p.clone());
         self.compiled = Some(Compiled::new(p));
+    }
+
+    fn recover(&mut self) {
+        crate::diag::error(crate::diag::Category::App, "engine error, running functions were stopped".to_string());
+        self.runs.clear();
+        if self.compiled.is_none() {
+            self.compiled = self.last_project.clone().map(Compiled::new);
+        }
     }
 
     pub(crate) fn tick(&mut self, inputs: &[Option<[u8; 512]>]) {
@@ -630,6 +640,7 @@ impl Engine {
             origin: Instant::now(),
             loopback: Vec::new(),
             rng: 0x2545_F491_4F6C_DD1D ^ crate::diag::now_secs(),
+            last_project: None,
         };
         shared.set_project(project);
         let shared = Arc::new(Mutex::new(shared));
@@ -644,7 +655,7 @@ impl Engine {
                 let mut fps_t = Instant::now();
                 while !stop2.load(Ordering::Relaxed) {
                     let (universes, osc_port, rate) = {
-                        let s = s2.lock().unwrap();
+                        let s = s2.lock().unwrap_or_else(|e| e.into_inner());
                         let u = s.compiled.as_ref().map(|c| c.project.universes.clone()).unwrap_or_default();
                         (u, s.osc_control_port, s.rate)
                     };
@@ -667,7 +678,7 @@ impl Engine {
                     let frame;
                     let mut loopback;
                     {
-                        let mut s = s2.lock().unwrap();
+                        let mut s = s2.lock().unwrap_or_else(|e| e.into_inner());
                         for (i, u) in universes.iter().enumerate() {
                             if let Some(cfg) = u.input.as_ref().filter(|c| c.enabled && c.passthrough) {
                                 if cfg.protocol == crate::model::Protocol::Loopback {
@@ -675,13 +686,16 @@ impl Engine {
                                 }
                             }
                         }
-                        s.tick(&ins);
+                        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.tick(&ins)));
+                        if ok.is_err() {
+                            s.recover();
+                        }
                         frame = s.output.clone();
                         loopback = std::mem::take(&mut s.loopback);
                     }
                     outputs.send(&frame, &mut loopback);
                     {
-                        let mut s = s2.lock().unwrap();
+                        let mut s = s2.lock().unwrap_or_else(|e| e.into_inner());
                         s.loopback = loopback;
                         s.sent_packets = outputs.sent_packets;
                         s.active_outputs = outputs.active;
@@ -715,7 +729,7 @@ impl Engine {
     }
 
     pub fn with<R>(&self, f: impl FnOnce(&mut Shared) -> R) -> R {
-        let mut s = self.shared.lock().unwrap();
+        let mut s = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         f(&mut s)
     }
 }
@@ -753,6 +767,7 @@ pub fn test_shared(project: Project) -> Shared {
         origin: Instant::now(),
         loopback: Vec::new(),
         rng: 1,
+        last_project: None,
     };
     s.set_project(Arc::new(project));
     s

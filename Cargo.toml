@@ -1,6 +1,6 @@
 [package]
 name = "nyrex-magic-dmx"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 authors = ["NyrexFur (MarlonXDev)"]
 description = "Desktop DMX lighting control with Art-Net, sACN, OSC, virtual console and QLC+ import"
@@ -40,4 +40,4 @@ opt-level = 3
 lto = "thin"
 codegen-units = 4
 strip = true
-panic = "abort"
+panic = "unwind"

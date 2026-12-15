@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2] - 2026-12-15
+- Änderung: Die letzte Aktion gewinnt: Eine gestartete Szene, ein Chaser oder Effekt übernimmt seine Kanäle von Presets und Farbwählern
+- Änderung: ALLES STOPP und Alle Universen freigeben geben auch alle Presets frei
+- Fix: Nach dem Preset Aus blieben Farben, Effekte und Farb-Presets dunkel
+- Fix: Preset-Buttons konnten weiter leuchten, obwohl ihre Werte schon freigegeben waren
+- Fix: Ein Fehler in der Licht-Engine stoppt nicht mehr die Ausgabe und schließt nicht mehr das Programm
+
 ## [0.3.1] - 2026-12-15
 - Neu: Kürzel im Bearbeiten-Modus der Konsole: Strg+C, Strg+X, Strg+V, Strg+D, Entf, Pfeiltasten und Esc
 - Neu: Rückgängig und Wiederholen im Bearbeiten-Modus der Konsole mit Strg+Z und Strg+Y, auch als Knöpfe

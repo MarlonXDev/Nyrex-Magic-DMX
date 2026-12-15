@@ -314,14 +314,19 @@ pub fn apply_slider(app: &mut App, id: u32, value: u8) {
                 }
             }
         }
-        SliderMode::Playback { function: Some(fid) } => app.engine.with(|s| {
-            s.set_intensity(fid, f);
-            if value > 0 && !s.is_running(fid) {
-                s.start(fid);
-            } else if value == 0 && s.is_running(fid) {
-                s.stop(fid);
+        SliderMode::Playback { function: Some(fid) } => {
+            if value > 0 {
+                start_function(app, fid);
             }
-        }),
+            app.engine.with(|s| {
+                s.set_intensity(fid, f);
+                if value > 0 && !s.is_running(fid) {
+                    s.start(fid);
+                } else if value == 0 && s.is_running(fid) {
+                    s.stop(fid);
+                }
+            })
+        }
         SliderMode::GrandMaster => app.engine.with(|s| s.grand_master = f),
         SliderMode::Bpm => {
             let bpm = 60.0 + f * 140.0;
@@ -341,25 +346,34 @@ pub fn trigger(app: &mut App, id: u32, pressed: bool, value: Option<f32>) {
         WidgetKind::Button { action, function } => match action {
             ButtonAction::Flash => {
                 if let Some(f) = function {
+                    if pressed {
+                        start_function(app, f);
+                    }
                     app.engine.with(|s| s.flash(f, pressed));
                 }
             }
             _ if !pressed => {}
             ButtonAction::Toggle => {
                 if let Some(f) = function {
+                    start_function(app, f);
                     app.engine.with(|s| s.toggle(f));
                 }
             }
             ButtonAction::Blackout => app.engine.with(|s| s.blackout = !s.blackout),
-            ButtonAction::StopAll => app.engine.with(|s| s.stop_all()),
+            ButtonAction::StopAll => {
+                app.engine.with(|s| s.stop_all());
+                release_all_presets(app);
+            }
             ButtonAction::TapTempo => app.engine.with(|s| s.tap()),
             ButtonAction::NextStep => {
                 if let Some(f) = function {
+                    start_function(app, f);
                     app.engine.with(|s| s.step(f, 1));
                 }
             }
             ButtonAction::PrevStep => {
                 if let Some(f) = function {
+                    start_function(app, f);
                     app.engine.with(|s| s.step(f, -1));
                 }
             }
@@ -378,7 +392,10 @@ pub fn trigger(app: &mut App, id: u32, pressed: bool, value: Option<f32>) {
             };
             apply_slider(app, id, nv);
         }
-        WidgetKind::CueList { chaser: Some(c) } if pressed => app.engine.with(|s| s.step(c, 1)),
+        WidgetKind::CueList { chaser: Some(c) } if pressed => {
+            start_function(app, c);
+            app.engine.with(|s| s.step(c, 1))
+        }
         WidgetKind::Preset { fixtures, preset } if pressed => preset_press(app, id, &fixtures, preset),
         WidgetKind::ColorPicker { fixtures, color } if pressed => {
             let on = app.held.contains(&(id | 0x8000_0000));
@@ -386,6 +403,7 @@ pub fn trigger(app: &mut App, id: u32, pressed: bool, value: Option<f32>) {
                 app.held.remove(&(id | 0x8000_0000));
                 apply_color(app, &fixtures, None);
             } else {
+                release_off(app, &fixtures);
                 app.held.insert(id | 0x8000_0000);
                 apply_color(app, &fixtures, Some(color));
             }
@@ -409,6 +427,184 @@ pub fn widget_active(app: &App, w: &Widget, running: &HashSet<u32>, blackout: bo
         WidgetKind::Slider { value, .. } => *value > 0,
         WidgetKind::CueList { chaser } => chaser.map(|c| running.contains(&c)).unwrap_or(false),
         _ => false,
+    }
+}
+
+fn kind_channels(app: &App, fixtures: &[u32], kinds: &[ChannelKind], out: &mut HashSet<(usize, usize)>) {
+    for fid in fixtures {
+        let Some(f) = app.project.fixture(*fid) else { continue };
+        for (i, c) in f.channels.iter().enumerate() {
+            if kinds.contains(&c.kind) {
+                if let Some(a) = channel_addr(app, *fid, i) {
+                    out.insert(a);
+                }
+            }
+        }
+    }
+}
+
+const COLOR_KINDS: [ChannelKind; 4] = [ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue, ChannelKind::White];
+const MOVE_KINDS: [ChannelKind; 4] = [ChannelKind::Pan, ChannelKind::PanFine, ChannelKind::Tilt, ChannelKind::TiltFine];
+
+fn owned_channels(app: &App, w: &Widget) -> HashSet<(usize, usize)> {
+    let mut out = HashSet::new();
+    match &w.kind {
+        WidgetKind::Preset { fixtures, preset } => match preset {
+            PresetKind::Level(_) => kind_channels(app, fixtures, &[ChannelKind::Dimmer], &mut out),
+            PresetKind::Color(_) => {
+                kind_channels(app, fixtures, &COLOR_KINDS, &mut out);
+                let opened: Vec<u32> = fixtures.iter().copied().filter(|f| app.held.contains(&(f | DIM_OPENED))).collect();
+                kind_channels(app, &opened, &[ChannelKind::Dimmer], &mut out);
+            }
+            PresetKind::Position(..) => kind_channels(app, fixtures, &MOVE_KINDS, &mut out),
+        },
+        WidgetKind::ColorPicker { fixtures, .. } => {
+            kind_channels(app, fixtures, &COLOR_KINDS, &mut out);
+            kind_channels(app, fixtures, &[ChannelKind::Dimmer], &mut out);
+        }
+        _ => {}
+    }
+    out
+}
+
+fn function_channels(app: &App, fid: u32, depth: u8, out: &mut HashSet<(usize, usize)>) {
+    if depth > 8 {
+        return;
+    }
+    let Some(f) = app.project.function(fid) else { return };
+    match &f.body {
+        FunctionBody::Scene { values } => {
+            for v in values {
+                if let Some(a) = channel_addr(app, v.fixture, v.channel as usize) {
+                    out.insert(a);
+                }
+            }
+        }
+        FunctionBody::Chaser { steps, .. } => {
+            for st in steps {
+                function_channels(app, st.function, depth + 1, out);
+            }
+        }
+        FunctionBody::Collection { members } => {
+            for m in members {
+                if *m != fid {
+                    function_channels(app, *m, depth + 1, out);
+                }
+            }
+        }
+        FunctionBody::Effect(e) => match e.kind.group() {
+            EffectGroup::Movement => kind_channels(app, &e.fixtures, &MOVE_KINDS, out),
+            EffectGroup::Color => {
+                kind_channels(app, &e.fixtures, &COLOR_KINDS, out);
+                if e.open_dimmer {
+                    kind_channels(app, &e.fixtures, &[ChannelKind::Dimmer], out);
+                }
+            }
+            EffectGroup::Intensity => {
+                for fx in &e.fixtures {
+                    let has_dim = app.project.fixture(*fx).map(|x| x.has(ChannelKind::Dimmer)).unwrap_or(false);
+                    if has_dim {
+                        kind_channels(app, &[*fx], &[ChannelKind::Dimmer], out);
+                    } else {
+                        kind_channels(app, &[*fx], &COLOR_KINDS, out);
+                    }
+                }
+            }
+        },
+    }
+}
+
+fn active_owners(app: &App) -> Vec<Widget> {
+    app.project
+        .console
+        .pages
+        .iter()
+        .flat_map(|p| p.widgets.iter())
+        .filter(|w| matches!(w.kind, WidgetKind::Preset { .. } | WidgetKind::ColorPicker { .. }) && app.held.contains(&(w.id | PRESET_ON)))
+        .cloned()
+        .collect()
+}
+
+fn release_owner(app: &mut App, w: &Widget) {
+    app.held.remove(&(w.id | PRESET_ON));
+    match &w.kind {
+        WidgetKind::Preset { fixtures, preset } => release_preset(app, fixtures, *preset),
+        WidgetKind::ColorPicker { fixtures, .. } => apply_color(app, fixtures, None),
+        _ => {}
+    }
+}
+
+fn release_off(app: &mut App, fixtures: &[u32]) {
+    let offs: Vec<Widget> = active_owners(app)
+        .into_iter()
+        .filter(|w| matches!(&w.kind, WidgetKind::Preset { fixtures: fl, preset: PresetKind::Level(0) } if fl.iter().any(|f| fixtures.contains(f))))
+        .collect();
+    for w in offs {
+        release_owner(app, &w);
+    }
+}
+
+fn function_fixtures(app: &App, fid: u32, depth: u8, out: &mut Vec<u32>) {
+    if depth > 8 {
+        return;
+    }
+    let Some(f) = app.project.function(fid) else { return };
+    match &f.body {
+        FunctionBody::Scene { values } => out.extend(values.iter().map(|v| v.fixture)),
+        FunctionBody::Chaser { steps, .. } => steps.iter().for_each(|st| function_fixtures(app, st.function, depth + 1, out)),
+        FunctionBody::Collection { members } => {
+            members.iter().filter(|m| **m != fid).for_each(|m| function_fixtures(app, *m, depth + 1, out))
+        }
+        FunctionBody::Effect(e) => out.extend(e.fixtures.iter().copied()),
+    }
+}
+
+pub fn takeover(app: &mut App, fid: u32) {
+    let mut fx = Vec::new();
+    function_fixtures(app, fid, 0, &mut fx);
+    fx.sort_unstable();
+    fx.dedup();
+    release_off(app, &fx);
+    let mut ch = HashSet::new();
+    function_channels(app, fid, 0, &mut ch);
+    if ch.is_empty() {
+        return;
+    }
+    for w in active_owners(app) {
+        if owned_channels(app, &w).iter().any(|c| ch.contains(c)) {
+            release_owner(app, &w);
+        }
+    }
+}
+
+pub fn release_all_presets(app: &mut App) {
+    for w in active_owners(app) {
+        release_owner(app, &w);
+    }
+    app.held.retain(|k| k & DIM_OPENED == 0 || k & PRESET_ON != 0);
+}
+
+pub fn sync_markers(app: &mut App) {
+    let owners = active_owners(app);
+    if owners.is_empty() {
+        return;
+    }
+    let stale: Vec<u32> = owners
+        .iter()
+        .filter(|w| {
+            let ch = owned_channels(app, w);
+            !ch.is_empty() && ch.iter().all(|(u, a)| app.engine.with(|s| s.programmer(*u, *a).is_none()))
+        })
+        .map(|w| w.id)
+        .collect();
+    for id in stale {
+        app.held.remove(&(id | PRESET_ON));
+    }
+}
+
+fn start_function(app: &mut App, f: u32) {
+    if !app.engine.with(|s| s.is_running(f)) {
+        takeover(app, f);
     }
 }
 
@@ -447,6 +643,9 @@ fn preset_press(app: &mut App, id: u32, fixtures: &[u32], preset: PresetKind) {
         .collect();
     for o in others {
         app.held.remove(&(o | PRESET_ON));
+    }
+    if let PresetKind::Color(_) = preset {
+        release_off(app, fixtures);
     }
     app.held.insert(id | PRESET_ON);
     apply_preset(app, fixtures, preset);

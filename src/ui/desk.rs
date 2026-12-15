@@ -84,6 +84,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             app.engine.with(|e| e.clear_programmer(Some(u)));
         }
         if ui.button(t("desk.release_all")).on_hover_text(t("desk.release_all_tip")).clicked() {
+            super::console::release_all_presets(app);
             app.engine.with(|e| e.clear_programmer(None));
         }
         theme::hint(ui, &t("desk.hint"));

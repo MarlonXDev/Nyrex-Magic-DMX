@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2] - 2026-12-15
+- Changed: The last action wins: starting a scene, chaser or effect takes over its channels from presets and color pickers
+- Changed: STOP ALL and Release all universes also release all presets
+- Fix: After the Off preset, colors, effects and color presets stayed dark
+- Fix: Preset buttons could stay lit after their values were released
+- Fix: An error in the light engine no longer stops the output or closes the program
+
 ## [0.3.1] - 2026-12-15
 - New: Shortcuts in the console edit mode: Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+D, Delete, arrow keys and Esc
 - New: Undo and redo in the console edit mode with Ctrl+Z and Ctrl+Y, also as buttons

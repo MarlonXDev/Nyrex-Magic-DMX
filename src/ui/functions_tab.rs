@@ -150,11 +150,21 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             );
                         }
                         if gr.on_hover_text(t("fn.run_hint")).clicked() {
-                            app.engine.with(|s| s.toggle(id));
+                            {
+                                if !app.engine.with(|s| s.is_running(id)) {
+                                    super::console::takeover(app, id);
+                                }
+                                app.engine.with(|s| s.toggle(id));
+                            }
                         } else if r.clicked() {
                             app.fns.selected = Some(id);
                         } else if r.double_clicked() {
-                            app.engine.with(|s| s.toggle(id));
+                            {
+                                if !app.engine.with(|s| s.is_running(id)) {
+                                    super::console::takeover(app, id);
+                                }
+                                app.engine.with(|s| s.toggle(id));
+                            }
                         }
                     }
                 }
@@ -252,7 +262,12 @@ fn editor(app: &mut App, ui: &mut egui::Ui, mut f: Function, running: bool) {
                 .min_size(Vec2::new(80.0, 22.0));
             if ui.add(b).on_hover_text(t("fn.test_hint")).clicked() {
                 let id = f.id;
-                app.engine.with(|s| s.toggle(id));
+                {
+                    if !app.engine.with(|s| s.is_running(id)) {
+                        super::console::takeover(app, id);
+                    }
+                    app.engine.with(|s| s.toggle(id));
+                }
             }
         });
     });

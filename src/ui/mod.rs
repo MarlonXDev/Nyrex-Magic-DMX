@@ -517,7 +517,10 @@ impl App {
     pub fn global_action(&mut self, a: GlobalAction) {
         match a {
             GlobalAction::Blackout => self.engine.with(|s| s.blackout = !s.blackout),
-            GlobalAction::StopAll => self.engine.with(|s| s.stop_all()),
+            GlobalAction::StopAll => {
+                self.engine.with(|s| s.stop_all());
+                console::release_all_presets(self);
+            }
             GlobalAction::TapTempo => self.engine.with(|s| s.tap()),
             GlobalAction::NextPage => {
                 let n = self.project.console.pages.len().max(1);
@@ -540,7 +543,10 @@ impl App {
                 self.project.bpm = b;
             }
             GlobalAction::StopLast => self.engine.with(|s| s.stop_last()),
-            GlobalAction::ReleaseDesk => self.engine.with(|s| s.clear_programmer(None)),
+            GlobalAction::ReleaseDesk => {
+                console::release_all_presets(self);
+                self.engine.with(|s| s.clear_programmer(None));
+            }
             GlobalAction::ToggleEdit => {
                 self.tab = Tab::Console;
                 self.vc.edit = !self.vc.edit;
@@ -1166,6 +1172,7 @@ impl App {
                 .clicked()
             {
                 self.engine.with(|s| s.stop_all());
+                console::release_all_presets(self);
             }
             let bo = egui::Button::new(RichText::new(t("master.blackout")).strong().color(if blackout {
                 theme::STRONG()
@@ -1514,6 +1521,7 @@ impl eframe::App for App {
         }
         self.handle_keys(ctx);
         self.handle_inputs();
+        console::sync_markers(self);
         let title = format!(
             "Nyrex Magic DMX – {}{}",
             self.path
