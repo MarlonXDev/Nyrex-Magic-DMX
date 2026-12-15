@@ -296,7 +296,13 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(t("io.add_output")).color(theme::DIM));
         for p in Protocol::ALL {
-            if ui.button(format!("+ {}", p.label())).clicked() {
+            let key = match p {
+                Protocol::ArtNet => "io.artnet_tip",
+                Protocol::Sacn => "io.sacn_tip",
+                Protocol::Osc => "io.osc_tip",
+                Protocol::Loopback => "io.loopback_tip",
+            };
+            if theme::tip(ui.button(format!("+ {}", p.label())), p.label(), &t(key)).clicked() {
                 u.outputs.push(OutputCfg::default_for(p, i as u16));
             }
         }

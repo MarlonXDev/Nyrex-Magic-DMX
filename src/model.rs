@@ -88,15 +88,15 @@ impl OutputCfg {
 
     pub fn summary(&self) -> String {
         match self.protocol {
-            Protocol::ArtNet => format!("Art-Net {} → {}:{}  U{}", self.interface, self.target, self.port, self.universe),
+            Protocol::ArtNet => format!("Art-Net {} > {}:{}  U{}", self.interface, self.target, self.port, self.universe),
             Protocol::Sacn => {
                 if self.multicast {
-                    format!("E1.31 {} → multicast  U{}  P{}", self.interface, self.universe, self.priority)
+                    format!("E1.31 {} > multicast  U{}  P{}", self.interface, self.universe, self.priority)
                 } else {
-                    format!("E1.31 {} → {}  U{}  P{}", self.interface, self.target, self.universe, self.priority)
+                    format!("E1.31 {} > {}  U{}  P{}", self.interface, self.target, self.universe, self.priority)
                 }
             }
-            Protocol::Osc => format!("OSC → {}:{}  {}", self.target, self.port, self.osc_path),
+            Protocol::Osc => format!("OSC > {}:{}  {}", self.target, self.port, self.osc_path),
             Protocol::Loopback => format!("Loopback line {}", self.universe),
         }
     }

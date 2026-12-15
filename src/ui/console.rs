@@ -333,22 +333,22 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
     if app.vc.edit {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(t("vc.add")).color(theme::DIM));
-            if ui.button(t("widget.button")).clicked() {
+            if theme::tip(ui.button(t("widget.button")), &t("widget.button"), &t("widget.button_tip")).clicked() {
                 new_widget(app, WidgetKind::Button { action: ButtonAction::Toggle, function: None });
             }
-            if ui.button(t("widget.slider")).clicked() {
+            if theme::tip(ui.button(t("widget.slider")), &t("widget.slider"), &t("widget.slider_tip")).clicked() {
                 new_widget(app, WidgetKind::Slider { mode: SliderMode::Playback { function: None }, value: 0 });
             }
-            if ui.button(t("widget.xypad")).clicked() {
+            if theme::tip(ui.button(t("widget.xypad")), &t("widget.xypad"), &t("widget.xypad_tip")).clicked() {
                 new_widget(app, WidgetKind::XyPad { fixtures: Vec::new(), x: 0.5, y: 0.5 });
             }
-            if ui.button(t("widget.color")).clicked() {
+            if theme::tip(ui.button(t("widget.color")), &t("widget.color"), &t("widget.color_tip")).clicked() {
                 new_widget(app, WidgetKind::ColorPicker { fixtures: Vec::new(), color: [255, 0, 0] });
             }
-            if ui.button(t("widget.cuelist")).clicked() {
+            if theme::tip(ui.button(t("widget.cuelist")), &t("widget.cuelist"), &t("widget.cuelist_tip")).clicked() {
                 new_widget(app, WidgetKind::CueList { chaser: None });
             }
-            if ui.button(t("widget.label")).clicked() {
+            if theme::tip(ui.button(t("widget.label")), &t("widget.label"), &t("widget.label_tip")).clicked() {
                 new_widget(app, WidgetKind::Label);
             }
             ui.separator();

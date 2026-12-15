@@ -7,6 +7,7 @@ use egui::{Color32, FontId, RichText, TextFormat};
 pub struct State {
     search: String,
     jump: Option<usize>,
+    current: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,87 +140,130 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             i += 1;
         }
     }
-    egui::SidePanel::left("hb_toc")
-        .resizable(true)
-        .default_width(250.0)
-        .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(4)))
-        .show_inside(ui, |ui| {
-            ui.add(egui::TextEdit::singleline(&mut app.hb.search).hint_text(t("handbook.search")).desired_width(f32::INFINITY));
-            ui.add_space(6.0);
-            egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-                for (i, b) in blocks.iter().enumerate() {
-                    if let Block::Heading(l, s) = b {
-                        if *l <= 2 && visible[i] {
-                            let txt = if *l == 1 { RichText::new(s).strong() } else { RichText::new(format!("   {s}")) };
-                            if ui.selectable_label(false, txt).clicked() {
-                                app.hb.jump = Some(i);
-                            }
-                        }
-                    }
-                }
-            });
+    let mut numbers: Vec<String> = vec![String::new(); blocks.len()];
+    let (mut ch, mut sub) = (0, 0);
+    for (i, b) in blocks.iter().enumerate() {
+        if let Block::Heading(l, _) = b {
+            if *l == 2 {
+                ch += 1;
+                sub = 0;
+                numbers[i] = format!("{ch}");
+            } else if *l == 3 {
+                sub += 1;
+                numbers[i] = format!("{ch}.{sub}");
+            }
+        }
+    }
+    let full = ui.max_rect();
+    let nav = egui::Rect::from_min_size(full.min, egui::vec2(280.0, full.height()));
+    let body = egui::Rect::from_min_max(egui::pos2(nav.right() + 1.0, full.top()), full.max);
+    ui.painter().rect_filled(nav, egui::CornerRadius { sw: 3, ..Default::default() }, theme::BG.lerp_to_gamma(theme::PANEL, 0.5));
+    ui.painter().line_segment([nav.right_top(), nav.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE));
+    let current = app.hb.current;
+    ui.scope_builder(egui::UiBuilder::new().max_rect(nav.shrink2(egui::vec2(0.0, 10.0))), |ui| {
+        ui.horizontal(|ui| {
+            ui.add_space(10.0);
+            ui.add(egui::TextEdit::singleline(&mut app.hb.search).hint_text(t("handbook.search")).desired_width(nav.width() - 24.0));
         });
-    egui::CentralPanel::default()
-        .frame(egui::Frame::new().inner_margin(egui::Margin { left: 18, right: 18, ..Default::default() }))
-        .show_inside(ui, |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-                ui.set_max_width(860.0);
-                let jump = app.hb.jump.take();
-                for (i, b) in blocks.iter().enumerate() {
-                    if !visible[i] {
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical().id_salt("hb_toc").auto_shrink([false; 2]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (i, b) in blocks.iter().enumerate() {
+                if let Block::Heading(l, s) = b {
+                    if *l < 2 || !visible[i] {
                         continue;
                     }
-                    let r = match b {
-                        Block::Heading(l, s) => {
-                            ui.add_space(if *l == 1 { 10.0 } else { 8.0 });
-                            let size = match l {
-                                1 => 21.0,
-                                2 => 17.0,
-                                _ => 14.5,
-                            };
-                            let r = ui.label(RichText::new(s).size(size).strong().color(Color32::WHITE));
-                            if *l <= 2 {
-                                let (line, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
-                                ui.painter().rect_filled(line, egui::CornerRadius::ZERO, theme::LINE);
-                            }
-                            ui.add_space(2.0);
-                            r
-                        }
-                        Block::Para(s) => ui.label(inline(s, 13.5, theme::TEXT)),
-                        Block::Bullet(s) => {
-                            ui.horizontal_top(|ui| {
-                                ui.label(RichText::new("–").color(theme::DIM));
-                                ui.label(inline(s, 13.5, theme::TEXT));
-                            })
-                            .response
-                        }
-                        Block::Numbered(n, s) => {
-                            ui.horizontal_top(|ui| {
-                                ui.label(RichText::new(format!("{n}.")).monospace().color(theme::DIM));
-                                ui.label(inline(s, 13.5, theme::TEXT));
-                            })
-                            .response
-                        }
-                        Block::Code(s) => {
-                            egui::Frame::new()
-                                .fill(theme::BG)
-                                .stroke(egui::Stroke::new(1.0_f32, theme::LINE))
-                                .corner_radius(theme::R)
-                                .inner_margin(egui::Margin::same(8))
-                                .show(ui, |ui| {
-                                    ui.label(RichText::new(s).monospace().color(theme::TEXT));
-                                })
-                                .response
-                        }
-                        Block::Rule => ui.separator(),
-                    };
-                    if jump == Some(i) {
-                        r.scroll_to_me(Some(egui::Align::TOP));
+                    let label = format!("{}   {}", numbers[i], s);
+                    let r = theme::nav_item(ui, &label, current == i, if *l == 3 { 18.0 } else { 0.0 });
+                    if r.clicked() {
+                        app.hb.jump = Some(i);
+                        app.hb.current = i;
                     }
                 }
-                ui.add_space(40.0);
-            });
+            }
         });
+    });
+    ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink2(egui::vec2(28.0, 12.0))), |ui| {
+        let text_w = (body.width() - 72.0).clamp(300.0, 860.0);
+        egui::ScrollArea::vertical().id_salt("hb_body").auto_shrink([false; 2]).show(ui, |ui| {
+            ui.set_width(text_w);
+            let top = ui.clip_rect().top() + 40.0;
+            let jump = app.hb.jump.take();
+            let mut seen = None;
+            for (i, b) in blocks.iter().enumerate() {
+                if !visible[i] {
+                    continue;
+                }
+                let r = match b {
+                    Block::Heading(l, s) => {
+                        ui.add_space(match l {
+                            1 => 4.0,
+                            2 => 18.0,
+                            _ => 10.0,
+                        });
+                        let size = match l {
+                            1 => 22.0,
+                            2 => 18.0,
+                            _ => 14.5,
+                        };
+                        let text = if numbers[i].is_empty() { s.clone() } else { format!("{}   {}", numbers[i], s) };
+                        let r = ui.add(egui::Label::new(RichText::new(text).size(size).strong().color(Color32::WHITE)).wrap());
+                        if *l <= 2 {
+                            let (line, _) = ui.allocate_exact_size(egui::vec2(text_w, 1.0), egui::Sense::hover());
+                            ui.painter().rect_filled(line, egui::CornerRadius::ZERO, theme::LINE);
+                        }
+                        ui.add_space(4.0);
+                        if *l >= 2 && r.rect.top() <= top {
+                            seen = Some(i);
+                        }
+                        r
+                    }
+                    Block::Para(s) => {
+                        let r = ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT)).wrap());
+                        ui.add_space(4.0);
+                        r
+                    }
+                    Block::Bullet(s) => {
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("–").color(theme::DIM));
+                            ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT)).wrap());
+                        })
+                        .response
+                    }
+                    Block::Numbered(n, s) => {
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(format!("{n}.")).monospace().color(theme::ACCENT));
+                            ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT)).wrap());
+                        })
+                        .response
+                    }
+                    Block::Code(s) => {
+                        egui::Frame::new()
+                            .fill(theme::BG)
+                            .stroke(egui::Stroke::new(1.0_f32, theme::LINE))
+                            .corner_radius(theme::R)
+                            .inner_margin(egui::Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(s).monospace().color(theme::TEXT));
+                            })
+                            .response
+                    }
+                    Block::Rule => ui.separator(),
+                };
+                if jump == Some(i) {
+                    r.scroll_to_me(Some(egui::Align::TOP));
+                }
+            }
+            if jump.is_none() {
+                if let Some(i) = seen {
+                    app.hb.current = i;
+                }
+            }
+            ui.add_space(ui.clip_rect().height() * 0.6);
+        });
+    });
 }
 
 #[cfg(test)]

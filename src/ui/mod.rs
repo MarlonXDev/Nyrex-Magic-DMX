@@ -33,12 +33,17 @@ pub enum Tab {
     Desk,
     Io,
     Monitor,
-    Handbook,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Overlay {
     Settings,
+    Handbook,
+    About,
 }
 
 impl Tab {
-    const ALL: [Tab; 8] = [Tab::Fixtures, Tab::Functions, Tab::Console, Tab::Desk, Tab::Io, Tab::Monitor, Tab::Handbook, Tab::Settings];
+    const ALL: [Tab; 6] = [Tab::Fixtures, Tab::Functions, Tab::Console, Tab::Desk, Tab::Io, Tab::Monitor];
     fn key(self) -> &'static str {
         match self {
             Tab::Fixtures => "tab.fixtures",
@@ -47,8 +52,16 @@ impl Tab {
             Tab::Desk => "tab.desk",
             Tab::Io => "tab.io",
             Tab::Monitor => "tab.monitor",
-            Tab::Handbook => "tab.handbook",
-            Tab::Settings => "tab.settings",
+        }
+    }
+    fn tip(self) -> &'static str {
+        match self {
+            Tab::Fixtures => "tab.fixtures_tip",
+            Tab::Functions => "tab.functions_tip",
+            Tab::Console => "tab.console_tip",
+            Tab::Desk => "tab.desk_tip",
+            Tab::Io => "tab.io_tip",
+            Tab::Monitor => "tab.monitor_tip",
         }
     }
 }
@@ -70,6 +83,7 @@ pub struct App {
     control_rx: Receiver<ControlEvent>,
     pub settings: Settings,
     pub tab: Tab,
+    pub overlay: Option<Overlay>,
     pub library: Library,
     pub netifs: Vec<NetIf>,
     pub updater: Updater,
@@ -128,10 +142,11 @@ impl App {
             control_rx,
             settings: settings.clone(),
             tab: Tab::Console,
+            overlay: None,
             library,
             netifs: io::interfaces(),
             updater: Updater::new(),
-            update_hidden: false,
+            update_hidden: settings.update_action != crate::settings::UpdateAction::Ask,
             changelog: None,
             report: None,
             message: None,
@@ -156,8 +171,11 @@ impl App {
         match settings.last_seen_version.clone() {
             Some(last) if update::is_newer(update::VERSION, &last) => {
                 let list = changelog::since(&settings.language, &last);
-                if !list.is_empty() {
+                if !list.is_empty() && settings.show_whats_new {
                     app.changelog = Some(list);
+                } else {
+                    app.settings.last_seen_version = Some(update::VERSION.to_string());
+                    app.settings.save();
                 }
             }
             Some(_) => {}
@@ -186,7 +204,10 @@ impl App {
                 let _ = std::fs::remove_file(&p);
             }
         }
-        if app.settings.auto_update {
+        let now = diag::now_secs();
+        if app.settings.update_check.due(app.settings.last_update_check, now) {
+            app.settings.last_update_check = now;
+            app.settings.save();
             app.updater.check();
         }
         app.sync_engine_settings();
@@ -384,7 +405,13 @@ impl App {
             }
             return;
         }
-        if ctx.wants_keyboard_input() {
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1)) {
+            self.overlay = if self.overlay == Some(Overlay::Handbook) { None } else { Some(Overlay::Handbook) };
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+            self.overlay = Some(Overlay::Settings);
+        }
+        if self.overlay.is_some() || ctx.wants_keyboard_input() {
             return;
         }
         for e in &events {
@@ -520,56 +547,33 @@ impl App {
     }
 
     fn top_bar(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("menu")
-            .exact_height(26.0)
-            .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin::symmetric(8, 2)))
-            .show(ctx, |ui| {
-                egui::menu::bar(ui, |ui| {
-                    if let Some(l) = &self.logo {
-                        ui.add(egui::Image::new(l).fit_to_exact_size(egui::vec2(16.0, 16.0)));
-                    }
-                    ui.label(RichText::new("Nyrex Magic DMX").strong().size(12.5));
-                    ui.add_space(8.0);
-                    self.file_menu(ui);
-                    self.help_menu(ui);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if let update::State::Available(_) | update::State::Downloading { .. } | update::State::Ready { .. } =
-                            self.updater.get()
-                        {
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new(t("update.badge")).color(Color32::BLACK).size(12.0))
-                                        .fill(theme::ACCENT),
-                                )
-                                .clicked()
-                            {
-                                self.update_hidden = false;
-                            }
-                        }
-                    });
-                });
-            });
         egui::TopBottomPanel::top("tabs")
-            .exact_height(32.0)
-            .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(6, 0)))
+            .exact_height(34.0)
+            .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 4, right: 8, top: 0, bottom: 0 }))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
+                    self.file_menu(ui);
+                    self.help_menu(ui);
+                    ui.add_space(6.0);
+                    let (sep, _) = ui.allocate_exact_size(egui::vec2(1.0, 20.0), egui::Sense::hover());
+                    ui.painter().rect_filled(sep, egui::CornerRadius::ZERO, theme::LINE);
+                    ui.add_space(6.0);
                     for tab in Tab::ALL {
                         let sel = self.tab == tab;
                         let label = t(tab.key());
                         let galley = ui.painter().layout_no_wrap(label.clone(), egui::FontId::proportional(13.0), theme::TEXT);
-                        let (rect, r) = ui.allocate_exact_size(egui::vec2(galley.size().x + 28.0, 32.0), egui::Sense::click());
+                        let (rect, r) = ui.allocate_exact_size(egui::vec2(galley.size().x + 28.0, 34.0), egui::Sense::click());
                         let p = ui.painter();
                         if sel {
-                            p.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD);
+                            p.rect_filled(rect, egui::CornerRadius::ZERO, theme::PANEL);
                             p.rect_filled(
                                 egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 2.0), rect.right_bottom()),
                                 egui::CornerRadius::ZERO,
                                 theme::ACCENT,
                             );
                         } else if r.hovered() {
-                            p.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD.gamma_multiply(0.6));
+                            p.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD);
                         }
                         p.text(
                             rect.center(),
@@ -578,17 +582,40 @@ impl App {
                             egui::FontId::proportional(13.0),
                             if sel { Color32::WHITE } else { theme::DIM.lerp_to_gamma(theme::TEXT, 0.5) },
                         );
+                        let r = theme::tip(r, &t(tab.key()), &t(tab.tip()));
                         if r.clicked() {
                             self.tab = tab;
                         }
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let state = self.updater.get();
+                        let label = match &state {
+                            update::State::Available(_) => Some(t("update.badge")),
+                            update::State::Downloading { .. } => Some(t("update.badge_downloading")),
+                            update::State::Ready { .. } if self.settings.update_action == crate::settings::UpdateAction::OnClose => {
+                                Some(t("update.badge_on_close"))
+                            }
+                            update::State::Ready { .. } => Some(t("update.badge")),
+                            _ => None,
+                        };
+                        if let Some(l) = label {
+                            if ui
+                                .add(egui::Button::new(RichText::new(l).color(Color32::BLACK).size(12.0)).fill(theme::ACCENT))
+                                .on_hover_text(t("update.badge_tip"))
+                                .clicked()
+                            {
+                                self.update_hidden = false;
+                                self.settings.skipped_version = None;
+                            }
+                        }
+                    });
                 });
             });
         egui::TopBottomPanel::top("masters")
             .exact_height(36.0)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::BG)
+                    .fill(theme::PANEL)
                     .inner_margin(egui::Margin::symmetric(10, 4))
                     .stroke(egui::Stroke::new(1.0_f32, theme::LINE)),
             )
@@ -597,81 +624,164 @@ impl App {
             });
     }
 
-    fn help_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button(t("menu.help"), |ui| {
-            ui.set_min_width(220.0);
-            if ui.button(t("menu.handbook")).clicked() {
-                ui.close_menu();
-                self.tab = Tab::Handbook;
-            }
-            if ui.button(t("settings.diagnostics")).clicked() {
-                ui.close_menu();
-                self.tab = Tab::Settings;
-                self.st.page = settings_tab::Page::Diagnostics;
-            }
-            if ui.button(t("updates.check")).clicked() {
-                ui.close_menu();
-                self.update_hidden = false;
-                self.updater.check();
-                self.tab = Tab::Settings;
-                self.st.page = settings_tab::Page::Updates;
-            }
-            ui.separator();
-            if ui.button(t("settings.about")).clicked() {
-                ui.close_menu();
-                self.tab = Tab::Settings;
-                self.st.page = settings_tab::Page::About;
-            }
+    fn menu_header(ui: &mut egui::Ui, text: &str) -> egui::Response {
+        let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(13.0), theme::TEXT);
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(galley.size().x + 22.0, 34.0), egui::Sense::click());
+        if r.hovered() || r.is_pointer_button_down_on() {
+            ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD);
+        }
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, egui::FontId::proportional(13.0), theme::TEXT);
+        r
+    }
+
+    fn popup_menu(ui: &mut egui::Ui, id: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+        let r = Self::menu_header(ui, title);
+        let pid = ui.make_persistent_id(id);
+        if r.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(pid));
+        }
+        egui::popup::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            ui.set_min_width(250.0);
+            add(ui);
         });
     }
 
+    fn menu_item(ui: &mut egui::Ui, text: String, shortcut: &str) -> bool {
+        ui.add(egui::Button::new(text).shortcut_text(shortcut).frame(false).min_size(egui::vec2(240.0, 24.0))).clicked()
+    }
+
     fn file_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button(t("menu.file"), |ui| {
-            ui.set_min_width(240.0);
-            if ui.button(t("menu.new")).clicked() {
-                ui.close_menu();
-                self.request(Pending::New);
+        let mut action: Option<u8> = None;
+        let mut recent_pick: Option<String> = None;
+        let recent = self.settings.recent.clone();
+        Self::popup_menu(ui, "file_menu", &t("menu.file"), |ui| {
+            if Self::menu_item(ui, t("menu.new"), "Ctrl+N") {
+                action = Some(0);
             }
-            if ui.button(t("menu.open")).clicked() {
-                ui.close_menu();
-                self.request(Pending::Open(None));
+            if Self::menu_item(ui, t("menu.open"), "Ctrl+O") {
+                action = Some(1);
             }
-            ui.menu_button(t("menu.recent"), |ui| {
-                let recent = self.settings.recent.clone();
-                if recent.is_empty() {
-                    ui.label(RichText::new(t("common.none")).color(theme::DIM));
-                }
-                for r in recent {
-                    if ui.button(&r).clicked() {
-                        ui.close_menu();
-                        self.request(Pending::Open(Some(PathBuf::from(r))));
+            if !recent.is_empty() {
+                ui.separator();
+                ui.label(RichText::new(t("menu.recent").to_uppercase()).size(10.5).color(theme::DIM));
+                for r in recent.iter().take(6) {
+                    let name = std::path::Path::new(r).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| r.clone());
+                    if ui.add(egui::Button::new(name).frame(false).min_size(egui::vec2(240.0, 22.0))).on_hover_text(r).clicked() {
+                        recent_pick = Some(r.clone());
                     }
                 }
-            });
-            ui.separator();
-            if ui.add(egui::Button::new(t("menu.save")).shortcut_text("Ctrl+S")).clicked() {
-                ui.close_menu();
-                self.save(false);
-            }
-            if ui.button(t("menu.save_as")).clicked() {
-                ui.close_menu();
-                self.save(true);
             }
             ui.separator();
-            if ui.button(t("menu.import_qxw")).clicked() {
-                ui.close_menu();
-                self.request(Pending::Import);
+            if Self::menu_item(ui, t("menu.save"), "Ctrl+S") {
+                action = Some(2);
             }
-            if ui.button(t("menu.import_qxf")).clicked() {
-                ui.close_menu();
-                fixtures_tab::import_qxf(self);
+            if Self::menu_item(ui, t("menu.save_as"), "Ctrl+Shift+S") {
+                action = Some(3);
             }
             ui.separator();
-            if ui.button(t("menu.quit")).clicked() {
-                ui.close_menu();
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+            if Self::menu_item(ui, t("menu.import_qxw"), "") {
+                action = Some(4);
+            }
+            ui.separator();
+            if Self::menu_item(ui, t("menu.settings"), "Ctrl+,") {
+                action = Some(5);
+            }
+            ui.separator();
+            if Self::menu_item(ui, t("menu.quit"), "Alt+F4") {
+                action = Some(6);
             }
         });
+        if let Some(r) = recent_pick {
+            self.request(Pending::Open(Some(PathBuf::from(r))));
+        }
+        match action {
+            Some(0) => self.request(Pending::New),
+            Some(1) => self.request(Pending::Open(None)),
+            Some(2) => {
+                self.save(false);
+            }
+            Some(3) => {
+                self.save(true);
+            }
+            Some(4) => self.request(Pending::Import),
+            Some(5) => self.overlay = Some(Overlay::Settings),
+            Some(6) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+            _ => {}
+        }
+    }
+
+    fn help_menu(&mut self, ui: &mut egui::Ui) {
+        let mut action = None;
+        Self::popup_menu(ui, "help_menu", &t("menu.help"), |ui| {
+            if Self::menu_item(ui, t("menu.handbook"), "F1") {
+                action = Some(Overlay::Handbook);
+            }
+            ui.separator();
+            if Self::menu_item(ui, t("menu.about"), "") {
+                action = Some(Overlay::About);
+            }
+        });
+        if action.is_some() {
+            self.overlay = action;
+        }
+    }
+
+    fn overlays(&mut self, ctx: &egui::Context) {
+        let Some(o) = self.overlay else { return };
+        let screen = ctx.screen_rect().size();
+        let (title, size) = match o {
+            Overlay::Settings => (
+                t("menu.settings").trim_end_matches(['…', '.']).to_string(),
+                egui::vec2(980.0f32.min(screen.x - 80.0), 660.0f32.min(screen.y - 80.0)),
+            ),
+            Overlay::Handbook => (t("menu.handbook"), egui::vec2(1120.0f32.min(screen.x - 80.0), 760.0f32.min(screen.y - 80.0))),
+            Overlay::About => (t("menu.about"), egui::vec2(480.0, 330.0)),
+        };
+        let mut close = false;
+        let frame = egui::Frame::new()
+            .fill(theme::PANEL)
+            .stroke(egui::Stroke::new(1.0_f32, theme::LINE))
+            .corner_radius(egui::CornerRadius::same(3))
+            .inner_margin(egui::Margin::ZERO);
+        let id = egui::Id::new(("overlay", o as u8));
+        let offset = ((screen - size) / 2.0).max(egui::Vec2::ZERO);
+        let area = egui::Modal::default_area(id).anchor(Align2::LEFT_TOP, offset).constrain(false);
+        let r = egui::Modal::new(id).area(area).frame(frame).backdrop_color(Color32::from_black_alpha(150)).show(ctx, |ui| {
+            ui.set_width(size.x);
+            ui.set_height(size.y);
+            let (head, _) = ui.allocate_exact_size(egui::vec2(size.x, 40.0), egui::Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(head, egui::CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 }, theme::BG);
+            p.line_segment([head.left_bottom(), head.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE));
+            p.text(
+                head.left_center() + egui::vec2(16.0, 0.0),
+                Align2::LEFT_CENTER,
+                &title,
+                egui::FontId::proportional(15.0),
+                Color32::WHITE,
+            );
+            let xr = egui::Rect::from_center_size(head.right_center() - egui::vec2(22.0, 0.0), egui::vec2(28.0, 28.0));
+            let xresp = ui.interact(xr, egui::Id::new(("overlay_x", o as u8)), egui::Sense::click());
+            let xc = if xresp.hovered() { theme::RED } else { theme::DIM };
+            if xresp.hovered() {
+                ui.painter().rect_filled(xr, theme::R, theme::CARD_HI);
+            }
+            for (a, b) in [(egui::vec2(-6.0, -6.0), egui::vec2(6.0, 6.0)), (egui::vec2(-6.0, 6.0), egui::vec2(6.0, -6.0))] {
+                ui.painter().line_segment([xr.center() + a, xr.center() + b], egui::Stroke::new(1.6_f32, xc));
+            }
+            if xresp.on_hover_text(t("dlg.close_hint")).clicked() {
+                close = true;
+            }
+            let body = egui::Rect::from_min_max(head.left_bottom(), head.left_bottom() + egui::vec2(size.x, size.y - 40.0));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| match o {
+                Overlay::Settings => settings_tab::show(self, ui),
+                Overlay::Handbook => handbook::show(self, ui),
+                Overlay::About => settings_tab::about(self, ui),
+            });
+        });
+        if close || (r.should_close() && self.capture_hotkey.is_none()) {
+            self.overlay = None;
+        }
     }
 
     fn master_controls(&mut self, ui: &mut egui::Ui) {
@@ -680,13 +790,22 @@ impl App {
         let mono = |s: String| RichText::new(s).monospace();
         ui.label(RichText::new("BPM").size(11.0).color(theme::DIM).strong());
         let mut b = bpm;
-        if ui.add(egui::DragValue::new(&mut b).range(30.0..=300.0).speed(0.5).fixed_decimals(1)).changed() {
+        if theme::tip(ui.add(egui::DragValue::new(&mut b).range(30.0..=300.0).speed(0.5).fixed_decimals(1)), "BPM", &t("master.bpm_tip"))
+            .changed()
+        {
             self.engine.with(|s| s.bpm = b);
             self.project.bpm = b;
         }
         let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
         theme::led(ui.painter(), rect.center(), beat.fract() < 0.15, theme::ACCENT);
-        if ui.add(egui::Button::new(t("master.tap")).min_size(egui::vec2(48.0, 24.0))).on_hover_text(t("master.tap_hint")).clicked() {
+        if ui
+            .add(egui::Button::new(t("master.tap")).min_size(egui::vec2(48.0, 24.0)))
+            .on_hover_ui(|ui| {
+                ui.label(RichText::new(t("master.tap")).strong().color(Color32::WHITE));
+                ui.label(t("master.tap_hint"));
+            })
+            .clicked()
+        {
             self.engine.with(|s| s.tap());
         }
         ui.separator();
@@ -699,8 +818,9 @@ impl App {
         }
         ui.label(mono(format!("{:>3.0}%", gm * 100.0)).color(if gm < 0.999 { theme::YELLOW } else { theme::TEXT }));
         ui.separator();
-        ui.label(RichText::new(t("master.active")).size(11.0).color(theme::DIM).strong());
-        ui.label(mono(format!("{running:>3}")).color(if running > 0 { theme::GREEN } else { theme::DIM }));
+        ui.label(RichText::new(t("master.active")).size(11.0).color(theme::DIM).strong()).on_hover_text(t("master.active_tip"));
+        ui.label(mono(format!("{running:>3}")).color(if running > 0 { theme::GREEN } else { theme::DIM }))
+            .on_hover_text(t("master.active_tip"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
                 .add(egui::Button::new(RichText::new(t("master.stop_all")).strong()).min_size(egui::vec2(92.0, 26.0)))
@@ -713,7 +833,7 @@ impl App {
                 egui::Button::new(RichText::new(t("master.blackout")).strong().color(if blackout { Color32::WHITE } else { theme::TEXT }))
                     .fill(if blackout { theme::RED } else { theme::CARD_HI })
                     .min_size(egui::vec2(92.0, 26.0));
-            if ui.add(bo).clicked() {
+            if theme::tip(ui.add(bo), &t("master.blackout"), &t("master.blackout_tip")).clicked() {
                 self.engine.with(|s| s.blackout = !s.blackout);
             }
         });
@@ -752,7 +872,7 @@ impl App {
                             .on_hover_text(t("status.problems_hint"))
                             .clicked()
                         {
-                            self.tab = Tab::Settings;
+                            self.overlay = Some(Overlay::Settings);
                             self.st.page = settings_tab::Page::Diagnostics;
                         }
                     }
@@ -962,7 +1082,7 @@ impl App {
                 self.update_hidden = true;
             }
             3 => {
-                if let update::State::Ready { path, .. } = state {
+                if let Some(path) = self.updater.begin_install() {
                     self.install_update(ctx, &path);
                 }
             }
@@ -983,7 +1103,7 @@ impl App {
             self.settings.reopen_after_update = Some(p.to_string_lossy().to_string());
         }
         self.settings.save();
-        match update::launch_installer(path) {
+        match update::launch_installer(path, true) {
             Ok(()) => {
                 diag::info(Category::Update, "setup started, closing");
                 self.allow_close = true;
@@ -1026,8 +1146,24 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(Pending::Quit);
         }
+        if self.settings.update_action == crate::settings::UpdateAction::OnClose {
+            if let update::State::Available(r) = self.updater.get() {
+                if self.settings.skipped_version.as_deref() != Some(r.version.as_str()) {
+                    self.updater.download(r);
+                }
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::S)) {
+            self.save(true);
+        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
             self.save(false);
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
+            self.request(Pending::New);
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
+            self.request(Pending::Open(None));
         }
         self.handle_keys(ctx);
         self.handle_inputs();
@@ -1051,16 +1187,22 @@ impl eframe::App for App {
                 Tab::Desk => desk::show(self, ui),
                 Tab::Io => io_tab::show(self, ui),
                 Tab::Monitor => monitor::show(self, ui),
-                Tab::Handbook => handbook::show(self, ui),
-                Tab::Settings => settings_tab::show(self, ui),
             }
         });
+        self.overlays(ctx);
         self.dialogs(ctx);
         self.push_project();
         ctx.request_repaint_after(std::time::Duration::from_millis(33));
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if self.settings.update_action == crate::settings::UpdateAction::OnClose {
+            if let Some(path) = self.updater.begin_install() {
+                if update::launch_installer(&path, false).is_ok() {
+                    diag::info(Category::Update, "update installs after closing");
+                }
+            }
+        }
         self.settings.save();
     }
 }

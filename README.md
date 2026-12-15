@@ -22,7 +22,7 @@ Get `NyrexMagicDMX-Setup-x.y.z.exe` from the [Releases page](https://github.com/
 
 Windows SmartScreen may warn because the setup is not code-signed: choose "More info", then "Run anyway". The release page also has `SHA256SUMS.txt` to check your download.
 
-The program looks for a new version on every start. When there is one, it asks you to update, installs it and restarts by itself. Unsaved changes are kept and reopened. After the restart the update log shows what is new, changed, fixed or removed.
+By default the program looks for a new version on every start, asks you to update, installs it and restarts by itself. Unsaved changes are kept and reopened. In Settings, Updates you can check daily, weekly or never instead, show only a small update button, or download in the background and install when you close the program. After an update the log shows what is new, changed, fixed or removed.
 
 ## First steps
 
@@ -38,7 +38,7 @@ The program looks for a new version on every start. When there is one, it asks y
 - **26 effects.** Pulse, chase, sparkle, fire, lightning, rainbow, color fade, police, circle, figure eight, fan, random movement and more, with spread across fixtures, BPM sync and a live preview.
 - **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads, color pickers and cue lists. Every widget can get a hotkey and can be learned to an OSC message or a DMX input.
 - **Outputs and inputs.** Art-Net, E1.31 (sACN, unicast or multicast), OSC and loopback, several outputs per universe, as many universes as you need. Inputs can be mixed into a universe.
-- **Live tools.** Simple desk with a fader per channel, a channel and fixture monitor, tap tempo, Grand Master, blackout and stop all.
+- **Live tools.** Simple desk with all 512 faders of a universe, fixture brackets over the channels and a jump to any channel, a channel and fixture monitor, tap tempo, Grand Master, blackout and stop all.
 - **QLC+ import.** Workspaces (`.qxw`) with universes, fixtures, scenes, chasers, sequences, EFX, RGB matrices, collections and the virtual console. A report shows what was converted and what was skipped.
 - **Errors and conflicts.** One page lists problems that can stop a show from working, such as overlapping fixtures, universes without output or double hotkeys. One click opens a filled-in GitHub issue.
 - **Your language.** English, with German built in. More languages and a translated handbook can be added as files.
@@ -69,15 +69,19 @@ HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.
 | `Shift+Esc` | Stop all |
 | `Ctrl+T` | Tap tempo |
 | `Page Up` / `Page Down` | Previous or next console page |
-| `Ctrl+S` | Save |
+| `F1` | Handbook |
+| `Ctrl+,` | Settings |
+| `Ctrl+N` / `Ctrl+O` | New show / open a show |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save / save as |
 | Mouse wheel on a desk fader | Change the value (`Shift` for steps of 10) |
 | Double-click a desk fader | Release the channel |
+| Right-click a desk fader | Full, half, zero or release |
 
-Global hotkeys can be changed in Settings, Hotkeys. Widget hotkeys are set in the console's edit mode.
+Global hotkeys can be changed in File, Settings, Hotkeys. Widget hotkeys are set in the console's edit mode.
 
 ## Help
 
-The handbook is part of the program (Handbook tab) and works offline, in English and German. It is also here as [handbook/en.md](handbook/en.md). A bug or a wish? Settings, Errors & conflicts has a button that opens a GitHub issue with the version, the conflicts and the last errors already filled in.
+The handbook is part of the program (`F1` or Help, Handbook) and works offline, in English and German. It is also here as [handbook/en.md](handbook/en.md). A bug or a wish? File, Settings, Errors & conflicts has a button that opens a GitHub issue with the version, the conflicts and the last errors already filled in.
 
 ## Build from source
 

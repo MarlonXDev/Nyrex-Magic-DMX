@@ -28,6 +28,7 @@ pub enum State {
     Available(Release),
     Downloading { release: Release, done: u64, total: u64 },
     Ready { release: Release, path: PathBuf },
+    Installing,
     Failed(String),
 }
 
@@ -89,8 +90,19 @@ impl Updater {
         }
     }
 
+    pub fn begin_install(&self) -> Option<PathBuf> {
+        let mut g = self.state.lock().ok()?;
+        match std::mem::replace(&mut *g, State::Installing) {
+            State::Ready { path, .. } => Some(path),
+            other => {
+                *g = other;
+                None
+            }
+        }
+    }
+
     pub fn check(&self) {
-        if matches!(self.get(), State::Checking | State::Downloading { .. }) {
+        if matches!(self.get(), State::Checking | State::Downloading { .. } | State::Ready { .. } | State::Installing) {
             return;
         }
         self.set(State::Checking);
@@ -122,7 +134,7 @@ impl Updater {
     }
 
     pub fn download(&self, release: Release) {
-        if matches!(self.get(), State::Downloading { .. }) {
+        if matches!(self.get(), State::Downloading { .. } | State::Ready { .. } | State::Installing) {
             return;
         }
         self.set(State::Downloading { release: release.clone(), done: 0, total: release.setup_size });
@@ -201,18 +213,19 @@ impl Updater {
     }
 }
 
-pub fn launch_installer(path: &std::path::Path) -> Result<(), String> {
+pub fn launch_installer(path: &std::path::Path, relaunch: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
-        std::process::Command::new(path)
-            .args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/NOCANCEL"])
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| format!("setup could not be started: {e}"))
+        let mut cmd = std::process::Command::new(path);
+        cmd.args(["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/NOCANCEL"]);
+        if !relaunch {
+            cmd.arg("/norelaunch=1");
+        }
+        cmd.spawn().map(|_| ()).map_err(|e| format!("setup could not be started: {e}"))
     }
     #[cfg(not(windows))]
     {
-        let _ = path;
+        let _ = (path, relaunch);
         open::that(format!("https://github.com/{REPO}/releases/latest")).map_err(|e| e.to_string())
     }
 }
@@ -229,6 +242,24 @@ mod tests {
         assert!(!is_newer("0.1.0", "0.2.0"));
         assert!(is_newer("0.1.10", "0.1.9"));
         assert_eq!(parse_version("v1.2.3-beta"), Some((1, 2, 3)));
+    }
+
+    #[test]
+    fn install_starts_only_once() {
+        let u = Updater::new();
+        let rel = Release {
+            version: "9.9.9".into(),
+            body: String::new(),
+            page: String::new(),
+            setup_url: String::new(),
+            setup_name: String::new(),
+            setup_size: 0,
+            sums_url: None,
+        };
+        *u.state.lock().unwrap() = State::Ready { release: rel, path: PathBuf::from("setup.exe") };
+        assert_eq!(u.begin_install(), Some(PathBuf::from("setup.exe")));
+        assert_eq!(u.begin_install(), None);
+        assert_eq!(u.get(), State::Installing);
     }
 
     #[test]

@@ -1,192 +1,336 @@
 # Nyrex Magic DMX Handbook
 
-Nyrex Magic DMX controls lights over DMX from your desktop. You build a show from fixtures, scenes, chasers and effects, and play it with mouse, keyboard and hotkeys on the virtual console. No hardware controller is needed. Shows are saved as `.nmdx` files.
+Nyrex Magic DMX controls lights over DMX from your desktop. You patch your fixtures, build looks as scenes, chasers and effects, and play the show with mouse, keyboard and hotkeys on the virtual console. No hardware controller is needed. The DMX goes out over the network as Art-Net, sACN or OSC, for example to real DMX nodes or to HNode for VRSL worlds in VRChat. Shows are saved as `.nmdx` files.
+
+Open this handbook at any time with **F1** or **Help > Handbook**. Click a chapter on the left to jump to it; the chapter you are reading is marked. The search box above the chapters filters them.
 
 ## Quick start
 
-1. Open **Inputs / Outputs**. Universe 1 already sends **Art-Net to 127.0.0.1**, which reaches HNode or any other Art-Net receiver on this PC.
-2. Open **Fixtures** and click **+ Add fixture**. Pick a fixture, a mode, how many, and the start address.
-3. Open **Functions** and create a **Scene**. Tick the fixtures, set the channel values and press **▶ Test** to see it live.
-4. Open **Virtual Console**, click **Edit** and then **Buttons for all functions**. Click **Done**.
+1. Open **Inputs / Outputs**. Universe 1 already sends **Art-Net to 127.0.0.1**. That reaches HNode or any other Art-Net receiver on the same PC. For lights on your network see the chapter Universes, inputs and outputs.
+2. Open **Fixtures** and press **+ Add fixture**. Pick a fixture on the left, choose the mode, how many you have and the start address, and press **Add**.
+3. Open **Functions** and press **+ Scene**. Tick the fixtures that belong to the scene, set the values, and press **▶ Test** to see it on the lights.
+4. Open **Virtual Console**, press **Edit**, then **Buttons for all functions**. Press **Done**.
 5. Click the buttons to play your show. Save with **Ctrl+S**.
 
-## The main window
+## The window
 
-- **Menu bar:** File (new, open, save, QLC+ import) and Help (handbook, errors & conflicts, updates, about).
-- **Tab bar:** the work areas of the program.
-- **Master strip:** BPM with **TAP** and beat LED, the **Grand Master** fader, the number of **active** functions, **BLACKOUT** and **STOP ALL**.
-- **Status bar:** how many outputs are active, packets sent, engine rate, and a red or yellow counter when there are errors or conflicts. Click the counter to open them.
-- A **?** marker explains the area next to it. Hover over it or over any control to see a tooltip.
+### Menu bar and tabs
+
+The top row holds the two menus and the work areas.
+
+- **File** has New show, Open, the recently opened shows, Save, Save as, the QLC+ show import, Settings and Quit.
+- **Help** opens this handbook and the About window.
+- The tabs **Fixtures**, **Functions**, **Virtual Console**, **Simple Desk**, **Inputs / Outputs** and **Monitor** are the work areas. Hover over a tab to see what it is for.
+
+Settings, the handbook and About open as a window in the middle of the screen. The program behind it gets darker. Close the window with the **X** at the top right, with **Esc** or by clicking next to it.
+
+### Master strip
+
+The strip below the tabs is always visible:
+
+- **BPM** is the global tempo. Drag the number, type a value, or press **TAP** in time with the music. The small light next to it blinks on every beat.
+- **GM** is the Grand Master. It scales all dimmer and color channels. 100 % is full, at 0 % everything is dark.
+- **ACTIVE** shows how many functions are running.
+- **BLACKOUT** switches all dimmer and color channels to zero until you press it again. Positions and other channels stay where they are, so moving heads do not jump.
+- **STOP ALL** stops every running function.
+
+### Status bar
+
+The bottom line shows how many outputs are active, how many packets were sent, the engine rate, and the name of the open show (a dot means unsaved changes). When something is wrong, a red or yellow counter appears; click it to open Errors & conflicts.
+
+### Help markers and tooltips
+
+A small **?** next to a heading explains that area. Hover over it, or over almost any button, fader or tab, to see a short explanation.
+
+## Shows and files
+
+- **File > New show** (Ctrl+N) starts an empty show with four universes. Universe 1 sends Art-Net to 127.0.0.1.
+- **File > Open** (Ctrl+O) opens a `.nmdx` file. A double-click on a `.nmdx` file in Windows opens it too.
+- **File > Save** (Ctrl+S) and **Save as** (Ctrl+Shift+S) write the show. If the show has no name yet, the file name becomes its name.
+- The last show opens again on the next start. You can switch that off in Settings > General.
+- Before an update installs, unsaved changes are kept and reopened after the restart.
+
+Only one copy of the program can run at the same time, so two copies never send different values to the same lights.
 
 ## Universes, inputs and outputs
 
-A universe is 512 DMX channels. A new show has four universes; add more with **+ Universe** or remove the selected one with **− Universe** (only when it has no fixtures).
+### Universes
 
-Each universe can have **several outputs** at the same time, for example Art-Net to HNode and sACN to a real node.
+A universe is 512 DMX channels. A new show has four. On **Inputs / Outputs** the list on the left shows every universe with its outputs (OUT) and input (IN). **+ Universe** adds one, **− Universe** removes the selected one; that only works when no fixtures are patched to it. Rename a universe in the field at the top right.
+
+Each universe can have **several outputs at the same time**, for example Art-Net to HNode and sACN to a node on stage. Add one with the buttons under the outputs, switch it on or off with its tick box, and remove it with the X.
 
 ### Art-Net
 
-- **Network adapter:** the adapter the packets leave from. `127.0.0.1` means this PC only.
-- **Target address:** where the packets go. Use `127.0.0.1` for programs on this PC, the **Broadcast** button for all nodes on that network, or the IP of one node.
-- **Art-Net universe:** the universe number on the wire. Universe 1 in the show is Art-Net universe 0 by default, like in QLC+.
-- **Port:** 6454 is the Art-Net standard.
+Art-Net is the most common way to send DMX over a network.
+
+- **Network adapter**: the adapter the packets leave from. `127.0.0.1` means this PC only. Pick your network card for real nodes.
+- **Target address**: where the packets go. `127.0.0.1` for programs on this PC, **Broadcast** for every node on that network, or the IP address of one node.
+- **Art-Net universe**: the universe number on the wire. Universe 1 in the show is Art-Net universe 0, like in QLC+. Net, Sub and Uni are shown next to it.
+- **Port**: 6454 is the Art-Net standard. Only change it if a receiver asks for it.
 
 ### HNode and VRSL
 
-HNode listens for Art-Net on port 6454 on all adapters. To feed it from this PC:
+HNode listens for Art-Net on port 6454 on all adapters and turns it into the video grid that VRSL worlds read. To feed it from the same PC:
 
-1. In **Inputs / Outputs** select Universe 1 and press **Use Art-Net 127.0.0.1 for this universe**.
-2. In HNode keep the Art-Net address `0.0.0.0` and port `6454`, serializer **VRSL**.
+1. On **Inputs / Outputs** select Universe 1 and press **Use Art-Net 127.0.0.1 for this universe**.
+2. In HNode keep the Art-Net address `0.0.0.0`, port `6454`, and choose the serializer **VRSL**.
 3. More universes: give Universe 2 Art-Net universe 1, Universe 3 Art-Net universe 2, and so on.
+4. Check the status bar: the packet counter must go up.
 
-Keep the **Art-Net input** of this program switched off on the HNode PC. Usually only one program can listen on port 6454, and HNode needs it. The program warns you in **Errors & conflicts** if both are on.
+Keep the **Art-Net input** of Nyrex Magic DMX switched off on the HNode PC. Usually only one program can listen on port 6454, and HNode needs it. If both are on, Errors & conflicts shows a warning.
 
 ### E1.31 (sACN)
 
-Choose **Multicast** for the standard multicast address, or switch it off and enter a target IP. sACN universes start at 1. Priority 100 is the default; a higher value wins on receivers that merge sources.
+sACN is used by many newer nodes and LED controllers. With **Multicast** the packets go to the standard multicast address for that universe; without it, enter a target IP. sACN universes start at 1. **Priority** 100 is normal; a receiver that merges several sources takes the higher priority.
 
 ### OSC
 
-Sends every changed channel as an OSC float (0.0–1.0). The default path `/{u}/dmx/{c}` and port 9000 + universe match QLC+. `{U}` and `{C}` count from 1 instead of 0.
+OSC sends every changed channel as a value from 0.0 to 1.0, for example to TouchDesigner. The default path `/{u}/dmx/{c}` and port 9000 + universe match QLC+. In the path, `{u}` and `{c}` count universe and channel from 0, `{U}` and `{C}` from 1. All channels are sent again every few seconds.
 
 ### Loopback
 
-A loopback output copies a universe to a loopback line. Another universe can use that line as its **input**. This is useful to route one universe into another.
+A loopback output copies a universe to a numbered loopback line. Another universe can use that line as its input. That way one universe can be fed into another inside the program.
 
-### Inputs
+### Inputs and passthrough
 
-An input receives DMX (Art-Net, sACN, OSC or loopback). With **Passthrough** the received values are mixed into the universe (highest value wins). Input channels can also be learned on virtual console widgets.
+Each universe can have one input: Art-Net, sACN, OSC or loopback. Choose the type, the adapter, the port and the universe number to listen to. With **Passthrough** the received values are mixed into the universe; the higher value wins for each channel. The text under the input shows whether data arrives. Input channels can also control console widgets (see External control).
 
 ## Fixtures
 
-**+ Add fixture** opens the library:
+### Adding fixtures
 
-- **Generic** fixtures: dimmer, RGB, RGBW, RGBA, RGBWAUV, moving heads, strobe, fog, and generic 2–32 channel devices.
-- **VRSL** fixtures for VRChat worlds.
-- **★ your own** fixtures imported from `.qxf` files (File → Import QLC+ fixture).
-- **QLC+** fixtures: if QLC+ is installed, its whole fixture library and your QLC+ user fixtures are found automatically.
+1. Press **+ Add fixture**.
+2. Search for the manufacturer or model on the left and click the fixture.
+3. Choose the **mode** (the channel layout your fixture is set to).
+4. Set the **name**, the **amount**, the **universe** and the **start address**. **Next free** finds the first free address. **Gap between** leaves empty channels between several fixtures.
+5. The line below shows which channels will be used, and the channel list shows the layout. Press **Add**.
 
-Set the amount, universe and start address. **Next free** finds a free address. **Gap between** leaves empty channels between fixtures.
+Several fixtures get numbers after the name, for example Par 1, Par 2.
 
-Click a fixture in the list to edit it. You can rename it, move it, and change the **type** of each channel. The type matters: dimmer and color channels mix by the highest value (HTP) and follow the Grand Master; all other channels take the newest value (LTP). Effects use the types to find colors, dimmers, pan and tilt.
+### The fixture library
 
-**Highlight** sets a fixture to full so you can find it. The **address map** at the bottom shows which channels are used.
+- **Generic** fixtures: dimmer, RGB, RGBW, RGBA, RGBWAUV, moving head spot and wash, strobe, fog machine, laser, and generic devices with 2 to 32 channels.
+- **VRSL** moving head and static light for VRChat worlds.
+- **★** marks your own fixtures. Add them with **Library > Import fixture file (.qxf)**.
+- **QLC+** marks fixtures from the QLC+ library on this PC. If QLC+ is installed, its library and your own QLC+ fixtures are found when the program starts. **Library > Rescan QLC+ fixtures** looks again, for example after you made a new fixture in QLC+.
+
+### Editing fixtures and channel types
+
+Click a fixture in the list to edit it on the right. You can change its name, universe and address, rename channels, add or remove channels, and set the **type** of each channel.
+
+The type matters:
+
+- **Dimmer** and the colors (red, green, blue, white, amber, UV, lime) mix by the highest value (HTP) and follow the Grand Master and Blackout.
+- All other types (pan, tilt, gobo, color wheel, strobe and so on) take the newest value (LTP).
+- Effects use the types to find colors, dimmers, pan and tilt. A color effect needs red, green and blue channels; a movement effect needs pan and tilt.
+
+Fixtures imported from QLC+ without a definition get generic channels. Set their types here and effects will work with them.
+
+**Highlight** sets a fixture to full white so you can find it; press it again to release. **Delete** removes the fixture and its values from scenes, effects and widgets.
+
+### Address map
+
+The bar at the bottom shows each universe from channel 1 to 512. Grey blocks are fixtures, the selected one is orange. Hover over the bar to see which fixture uses a channel. Overlapping fixtures are listed in Errors & conflicts.
 
 ## Functions
 
+The Functions tab lists everything your show can play, grouped by type. The light in front of a name is green while it runs. Click a name to edit it, click the small ▶ on the right or double-click the name to start or stop it. Search with the field at the top.
+
 ### Scenes
 
-A scene is a set of channel values. Only **ticked** channels belong to the scene. Use the color button on RGB fixtures, the capability list on fixtures from QLC+, **Capture current output** to copy the current look (for example from the Simple Desk), and **▶ Test** to see changes live. **Fade in** and **fade out** soften starting and stopping.
+A scene is a fixed look: chosen values for chosen channels.
+
+1. Press **+ Scene** and give it a name.
+2. Open **Fixtures in this scene** and tick the fixtures.
+3. Each fixture shows its channels. Only **ticked channels** belong to the scene; channels without a tick are left alone when the scene runs.
+4. Set the values with the sliders. RGB fixtures have a color button, and channels from QLC+ definitions have a list of their functions (for example gobo or color names).
+5. Press **▶ Test** to see it live.
+
+**Capture current output** copies what the lights show right now into the scene, for example a look you set on the Simple Desk. **All to 0** and **Dimmers to full** are shortcuts. **Fade in** and **Fade out** soften starting and stopping.
 
 ### Chasers
 
-A chaser plays scenes step by step. Each step has a **fade** (blend into the step) and a **hold** (time it stays). With **Time in beats** both are counted in beats of the global BPM. Order: loop, ping-pong, single shot or random. A step with fade 0 and hold 0 waits until you press **Next** (Cue list or a Next button).
+A chaser plays scenes one after another.
+
+1. Make the scenes first.
+2. Press **+ Chaser**, then **+ Step** or **Add all scenes**.
+3. For every step choose the scene, the **fade** (time to blend into the step) and the **hold** (time the step stays).
+4. Choose the order: loop, ping-pong, single shot or random.
+
+With **Time in beats** fade and hold count in beats of the global BPM, so the chaser follows TAP. A step with fade 0 and hold 0 waits until you press Next (on a cue list or a Next button). **Apply times to all** copies the times of the last step to every step. Use the arrows to reorder steps and X to remove one.
 
 ### Effects
 
-Effects generate values live. Pick the fixtures in the order the effect should run across them.
+Effects create values live. Choose the effect type, then the fixtures, in the order the effect should run across them.
 
-- **Intensity:** pulse, saw, ramp down, blink, strobe, chase, bounce chase, flicker, sparkle, fire, lightning, breathe.
-- **Color:** rainbow, color fade, color chase, police, color strobe, random colors.
-- **Movement:** circle, figure eight, horizontal and vertical line, square, diamond, fan, random movement.
+- **Intensity**: pulse, saw up, ramp down, blink, strobe, chase, bounce chase, flicker, sparkle, fire, lightning, breathe.
+- **Color**: rainbow, color fade, color chase, police, color strobe, random colors.
+- **Movement**: circle, figure eight, horizontal and vertical line, square, diamond, fan, random movement.
 
-**Speed** is in cycles per second, or switch on **Follow BPM** and set beats per cycle. **Spread** shifts the fixtures against each other (0 = together, 1 = evenly across one cycle). **Width** sets how long a light stays on. Movement effects use **size** and **center**. Color effects open the dimmer by default so the colors are visible. The preview shows the result before it reaches the lights.
+The parameters:
+
+- **Speed** in cycles per second, or switch on **Follow BPM** and set how many beats one cycle takes.
+- **Spread** shifts the fixtures against each other. 0 moves all together, 1 spreads them evenly over one cycle, which makes waves and chases.
+- **Reverse direction** runs the effect the other way.
+- **Width** sets how long a light stays on in blink, chase and sparkle.
+- **Size** and **Center** set the size and middle of movement shapes.
+- **Color** settings choose the colors of color effects, or the color RGB fixtures use for intensity effects.
+- **Open dimmer** sets the dimmer to full during color effects, so the colors are visible.
+- **Use white channel** moves the white part of a color to the white LED.
+
+The **preview** shows the result before it reaches the lights. Use **All fitting** to add every fixture that has the needed channels.
 
 ### Collections
 
-A collection starts and stops several functions together.
+A collection starts and stops several functions together, for example a color scene plus a movement effect. Tick the functions that belong to it.
 
 ## Virtual Console
 
-The virtual console is where you play the show. It can have several pages.
+The virtual console is where you play the show. It can have several pages; switch them with the page buttons or Page Up and Page Down.
 
-Click **Edit** to change it:
+### Playing
 
-- **Add** buttons, faders, XY pads, color pickers, cue lists and labels.
-- **Drag** a widget to move it, drag the **corner** to resize. Everything snaps to the grid.
-- The panel on the right sets caption, color, action, function, hotkey and external control.
-- **Buttons for all functions** creates a button for every function that has none yet.
+- Click a **button** to start or stop its function. A running function has a lit light and a colored frame.
+- Drag a **fader** up or down.
+- Drag in an **XY pad** to move moving heads.
+- Click a color in a **color picker**; **Off** gives the fixtures back to the show.
+- In a **cue list**, click a step to jump to it, use ◀ ▶ to go back or on, ■ to stop.
 
-Widgets:
+### Edit mode
 
-- **Button:** toggle a function, flash it while held, blackout, stop all, tap tempo, next or previous chaser step.
-- **Fader:** function intensity, channel level, Grand Master, BPM, or effect speed.
-- **XY pad:** pan and tilt for the selected moving heads.
-- **Color picker:** sets the color of the selected RGB fixtures. **Off** releases them.
-- **Cue list:** shows the steps of a chaser; click a step to jump, use ◀ ▶ ■.
-- **Label:** a title or note.
+Press **Edit** at the top right. Now you can:
 
-Running functions are marked with an orange border.
+- **Add** widgets with the buttons in the second row.
+- **Move** a widget by dragging it, **resize** it by dragging its bottom right corner. Everything snaps to the grid (change the grid size next to it).
+- **Select** a widget to set it up in the panel on the right: caption, color, position, size, what it does, its hotkey and external control.
+- Add pages with **+**, rename them in **Page name**, remove them with **Delete page**.
+- **Buttons for all functions** adds a button for every function that has none on this page yet.
 
-## Hotkeys
+Press **Done** to play again.
 
-- In edit mode select a widget, click the hotkey button and press the key (Ctrl, Shift and Alt combinations work). **Esc** cancels, **Delete** removes it.
-- Flash buttons stay on while the key is held.
-- Global hotkeys (Blackout, Stop all, Tap, page up/down, Grand Master up/down) are in **Settings → Hotkeys**. Defaults: Ctrl+B blackout, Shift+Esc stop all, Ctrl+T tap, Page Up/Down change console page.
-- Double-used keys are listed in **Errors & conflicts**.
+### Widgets
 
-## External control
+- **Button**: toggle a function on and off, flash it while held, blackout, stop all, tap tempo, or next/previous step of a chaser.
+- **Fader**: function intensity (also starts and stops the function), channel level for chosen channels, Grand Master, BPM (60 to 200), or effect speed (0.25× to 4×).
+- **XY pad**: pan and tilt for the chosen moving heads, with 16-bit precision if the fixture has fine channels.
+- **Color picker**: twelve colors and Off for the chosen RGB fixtures.
+- **Cue list**: the steps of a chaser with their times.
+- **Label**: a heading to structure the page.
 
-In edit mode click the **External control** button of a widget, then move a control on your OSC app or on a DMX input. The widget learns it.
+### Hotkeys for widgets
 
-- **OSC:** switch on **OSC control input** in **Settings → General** (port 7701 by default).
-- **DMX:** set an input on a universe in **Inputs / Outputs**.
+In edit mode select the widget, click the hotkey button and press the key. Combinations with Ctrl, Shift and Alt work. **Esc** cancels, **Delete** removes the hotkey. Flash buttons stay on while the key is held. A key that is used twice shows up in Errors & conflicts.
+
+### External control
+
+Widgets can also be moved from an OSC app (for example TouchOSC) or a DMX input.
+
+1. For OSC, switch on **OSC control input** in Settings > General (port 7701 by default). For DMX, give a universe an input on Inputs / Outputs.
+2. In edit mode select the widget and click the button under **External control**.
+3. Move the control in your OSC app or on the DMX input. The widget learns it.
 
 Buttons react above half, faders follow the value.
 
 ## Simple Desk
 
-The Simple Desk shows raw faders for every channel of a universe. Drag a fader or use the mouse wheel (Shift = steps of 10). Touched channels override everything and glow orange. Double-click a fader to release it, or use the release buttons.
+The Simple Desk shows a fader for every one of the 512 channels of the selected universe. Scroll sideways with the scroll bar at the bottom, or jump with **Go to channel** and the range buttons.
+
+The brackets above the faders show which channels belong to which fixture, with the fixture name on top. Each fader shows the channel number, the channel name and a colored line for its type.
+
+- Drag a fader, or use the **mouse wheel** over it (Shift for steps of 10).
+- **Right-click** a fader for full, half, zero or release.
+- **Double-click** releases the channel.
+
+A channel you touched on the desk **overrides the whole show** and is marked orange; the counter in the toolbar shows how many are held. **Release universe** and **Release all universes** give them back. The grey fill inside a fader shows what actually goes out.
 
 ## Monitor
 
-**Channels** shows all 512 values of a universe; fixture starts are marked. **Fixtures** shows each fixture with its current color, brightness and position.
+**Channels** shows all 512 values of a universe as a grid; the start of each fixture is marked and colored lines show the channel types. Hover over a cell to see fixture and channel. **Fixtures** shows every fixture as a color swatch with its current color and brightness, and a small position box for moving heads.
 
-## Tempo, Grand Master and Blackout
+## How the output is mixed
 
-- **TAP** in the master strip (or Ctrl+T) sets the BPM from your taps. Effects with **Follow BPM** and chasers in beats follow it.
-- The **Grand Master** scales all dimmer and color channels.
-- **BLACKOUT** sets all dimmer and color channels to zero until you switch it off.
-- **STOP ALL** stops every running function.
+For every channel the program works out one value, about 44 times per second:
+
+1. Running functions in the order they were started. Dimmer and color channels take the highest value (HTP), all others take the value of the newest function (LTP). Fades blend smoothly.
+2. Inputs with passthrough are added (highest value wins).
+3. Values held on the Simple Desk, XY pads, color pickers and channel faders replace everything.
+4. The Grand Master scales dimmer and color channels.
+5. Blackout sets dimmer and color channels to zero.
+
+## Keyboard shortcuts
+
+- **F1**: handbook
+- **Ctrl+,**: settings
+- **Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S**: new, open, save, save as
+- **Ctrl+B**: blackout
+- **Shift+Esc**: stop all
+- **Ctrl+T**: tap tempo
+- **Page Up / Page Down**: previous or next console page
+
+The show hotkeys (blackout, stop all, tap, pages, Grand Master) can be changed in Settings > Hotkeys. Hotkeys are paused while you type in a text field or while a window like this one is open.
 
 ## Importing from QLC+
 
-**File → Import QLC+ workspace (.qxw)** converts a QLC+ show:
+**File > Import QLC+ workspace (.qxw)** converts a QLC+ show:
 
-- universes with Art-Net, E1.31, OSC and loopback outputs and inputs
-- fixtures (with the real channel layout if the fixture definition is found on this PC)
+- universes with Art-Net, E1.31, OSC and loopback outputs and inputs, including IP addresses and universe numbers
+- fixtures, with their real channel layout when the fixture definition is found on this PC
 - scenes, chasers, sequences, EFX (as movement effects), RGB matrices (as the closest color effect) and collections
-- virtual console buttons, faders, cue lists, XY pads, labels and their keys
+- the virtual console: buttons with their keys and colors, faders, cue lists, XY pads and frame titles
 
-After the import a report lists what was converted and what was skipped (for example shows, audio, scripts or USB DMX outputs). An imported Art-Net input is switched off so it does not take port 6454 from HNode. Save the result as `.nmdx`.
+A report lists what was converted and what was skipped, for example shows, audio, scripts or USB DMX outputs. An imported Art-Net input is switched off so it does not take port 6454 from HNode. The import is not saved yet: use **File > Save** to keep it as a `.nmdx` file.
 
-## Errors and conflicts
+## Settings
 
-**Settings → Errors & conflicts** lists problems that can stop something from working: overlapping fixtures, universes without output, two universes sending to the same target, double hotkeys, buttons without a function, network errors and more.
+Open the settings with **File > Settings** or **Ctrl+,**.
 
-- **Copy report** copies a summary to the clipboard.
-- **Report on GitHub** opens a new issue with the report filled in. Add what happened and submit it there.
+### General
+
+Language, interface size, DMX refresh rate (44 Hz is the DMX standard), opening the last show on start, using the QLC+ fixture library, and the OSC control input. **Open data folder** shows where settings, logs and your fixtures are stored.
+
+### Updates
+
+- **Look for updates**: on every start, once a day, once a week, or never (then only with **Check now**).
+- **When an update is found**:
+  - **Ask me in a window**: a window in the middle asks whether to update now; the program restarts by itself.
+  - **Only show a small button**: no window, just an orange button at the top right; click it when you are ready.
+  - **Download in the background, install on close**: nothing interrupts the show; the update is installed when you close the program, and the next start uses the new version.
+- **Update log**: show what is new after an update.
+
+The full update log of every version is listed below the options.
+
+### Hotkeys
+
+The show hotkeys with their action. Click the key to change it, X to remove it, **+ Hotkey** to add one. Below them all widget hotkeys of the console are listed.
+
+### Errors and conflicts
+
+This page lists problems that can stop something from working: overlapping fixtures, universes with fixtures but no output, two universes sending to the same target, keys used twice, buttons without a function, effects without fitting channels, network errors and more.
+
+- **Copy report** copies a summary with version, conflicts and recent errors.
+- **Report on GitHub** opens a new GitHub issue with that summary filled in. Write what happened and submit it there.
 - **Open log folder** shows the log file.
 
 ## Updates
 
-The program checks GitHub for a new version on every start. When one is found, a window asks you to update. **Update now** downloads the setup, checks it and installs it; the program then **restarts by itself**. Unsaved work is kept and reopened. After the restart the **update log** shows what is new, changed, fixed or removed.
-
-You can switch off the check and look at the full update log in **Settings → Updates**.
+When an update is installed the program closes, the setup runs, and the program starts again with your show. After the restart the update log shows what is **new**, **changed**, **fixed** or **removed**.
 
 ## Languages
 
-English and German are built in. Switch in **Settings → General → Language**. To add a language, press **Create language template**, save the template as `xx.json` (for example `fr.json`) in the same folder, set `_code` and `_name`, translate the texts and restart. A `handbook.xx.md` next to it translates this handbook.
+English is the default. German is built in; switch in Settings > General. To add a language, press **Create language template**, save the file as `xx.json` (for example `fr.json`) in the same folder, set `_code` and `_name`, translate the texts and restart. A `handbook.xx.md` next to it translates this handbook.
 
 ## Files and folders
 
-- Shows: `.nmdx` files, saved wherever you like. Double-click opens them in the program.
-- Settings, logs, your fixtures and extra languages: **Settings → General → Open data folder**.
+- Shows: `.nmdx` files wherever you save them.
+- Settings, logs, your own fixtures and extra languages: Settings > General > **Open data folder**.
 
 ## Troubleshooting
 
-- **HNode gets nothing:** check that Universe 1 has an active Art-Net output to `127.0.0.1`, that the status bar counts packets, and that the Art-Net input of this program is off.
-- **A color effect stays dark:** the fixture needs red/green/blue channels with the right type; check **Open dimmer**.
-- **Moving heads don't move:** the fixture needs pan and tilt channels with the right type.
-- **A hotkey does nothing:** click into the console area first; hotkeys are paused while you type in a text field.
-- **Nothing happens on a real node:** pick the correct network adapter and use the broadcast address or the node's IP.
+- **HNode gets nothing**: Universe 1 needs an active Art-Net output to `127.0.0.1`, the packet counter in the status bar must go up, and the Art-Net input of this program must be off.
+- **A color effect stays dark**: the fixture needs red, green and blue channels of the right type, and **Open dimmer** should be on.
+- **Moving heads do not move**: the fixture needs pan and tilt channels of the right type.
+- **A light does not react to the show**: check the Simple Desk; a held channel overrides the show. Release it.
+- **A hotkey does nothing**: close any open window and click into the program; hotkeys pause while you type.
+- **Nothing reaches a real node**: pick the right network adapter and use the node's IP or the broadcast address.
+- **The program says it is already running**: close the other copy first, or wait a few seconds after an update.

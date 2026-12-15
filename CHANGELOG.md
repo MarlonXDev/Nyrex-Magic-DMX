@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0] - 2026-12-15
+- New: Simple Desk shows all 512 channels of a universe with a horizontal scroll bar, real faders and a jump to any channel
+- New: Brackets with the fixture name above the desk channels that belong to a fixture
+- New: Desk faders react to the mouse wheel, double-click and a right-click menu (full, half, zero, release)
+- New: Update settings: when to look for updates, ask in a window, show only a small button, or install on close
+- New: The update log after an update can be switched off
+- New: Shortcuts F1 (handbook), Ctrl+, (settings), Ctrl+N, Ctrl+O and Ctrl+Shift+S
+- New: Only one copy of the program can run at a time
+- New: Tooltips on tabs, master controls, add buttons and outputs
+- Changed: Menus and tabs share one row at the top, the program name is no longer shown twice
+- Changed: Settings, handbook and About open as a window in the middle with a dark background and a close button
+- Changed: Handbook rewritten in more detail with numbered chapters, search and jump to chapter
+- Changed: Settings have a side navigation, Handbook and Settings are no longer tabs
+- Changed: Fixture library actions are bundled in a Library menu
+- Fix: The program could open twice after an update
+- Fix: Chapters and settings pages could only be clicked on the text itself
+- Fix: Arrows in output names and the import hint were shown as empty boxes
+- Removed: Handbook and Settings tabs
+
 ## [0.1.2] - 2026-12-15
 - Changed: New logo and file icon
 - Fix: The license text in the setup no longer breaks lines in the middle of a sentence

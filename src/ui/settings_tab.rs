@@ -11,10 +11,9 @@ use egui::{Color32, RichText};
 pub enum Page {
     #[default]
     General,
+    Updates,
     Hotkeys,
     Diagnostics,
-    Updates,
-    About,
 }
 
 #[derive(Default)]
@@ -24,63 +23,40 @@ pub struct State {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    egui::SidePanel::left("set_nav")
-        .resizable(false)
-        .exact_width(200.0)
-        .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(4)))
-        .show_inside(ui, |ui| {
-            for (p, key) in [
-                (Page::General, "settings.general"),
-                (Page::Hotkeys, "settings.hotkeys"),
-                (Page::Diagnostics, "settings.diagnostics"),
-                (Page::Updates, "settings.updates"),
-                (Page::About, "settings.about"),
-            ] {
-                let sel = app.st.page == p;
-                let mut txt = t(key);
-                if p == Page::Diagnostics {
-                    let (e, w) = diag::counts();
-                    let n = e + w + app.conflicts.iter().filter(|c| c.level != Level::Info).count();
-                    if n > 0 {
-                        txt = format!("{txt}  ({n})");
-                    }
-                }
-                let (rect, r) = ui.allocate_exact_size(egui::vec2(192.0, 28.0), egui::Sense::click());
-                let pnt = ui.painter();
-                if sel {
-                    pnt.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD_HI);
-                    pnt.rect_filled(
-                        egui::Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height())),
-                        egui::CornerRadius::ZERO,
-                        theme::ACCENT,
-                    );
-                } else if r.hovered() {
-                    pnt.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD);
-                }
-                pnt.text(
-                    rect.left_center() + egui::vec2(12.0, 0.0),
-                    egui::Align2::LEFT_CENTER,
-                    txt,
-                    egui::FontId::proportional(13.0),
-                    if sel { Color32::WHITE } else { theme::TEXT },
-                );
-                if r.clicked() {
-                    app.st.page = p;
+    let full = ui.max_rect();
+    let nav = egui::Rect::from_min_size(full.min, egui::vec2(210.0, full.height()));
+    let body = egui::Rect::from_min_max(egui::pos2(nav.right() + 1.0, full.top()), full.max);
+    ui.painter().rect_filled(nav, egui::CornerRadius { sw: 3, ..Default::default() }, theme::BG.lerp_to_gamma(theme::PANEL, 0.5));
+    ui.painter().line_segment([nav.right_top(), nav.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(nav.shrink2(egui::vec2(0.0, 8.0))), |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        for (p, key) in [
+            (Page::General, "settings.general"),
+            (Page::Updates, "settings.updates"),
+            (Page::Hotkeys, "settings.hotkeys"),
+            (Page::Diagnostics, "settings.diagnostics"),
+        ] {
+            let mut txt = t(key);
+            if p == Page::Diagnostics {
+                let (e, w) = diag::counts();
+                let n = e + w + app.conflicts.iter().filter(|c| c.level != Level::Info).count();
+                if n > 0 {
+                    txt = format!("{txt}  ({n})");
                 }
             }
+            if theme::nav_item(ui, &txt, app.st.page == p, 0.0).clicked() {
+                app.st.page = p;
+            }
+        }
+    });
+    ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink2(egui::vec2(20.0, 14.0))), |ui| {
+        egui::ScrollArea::vertical().id_salt(("settings", app.st.page as u8)).auto_shrink([false; 2]).show(ui, |ui| match app.st.page {
+            Page::General => general(app, ui),
+            Page::Hotkeys => hotkeys(app, ui),
+            Page::Diagnostics => diagnostics(app, ui),
+            Page::Updates => updates(app, ui),
         });
-    egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(egui::Margin { left: 16, ..Default::default() })).show_inside(
-        ui,
-        |ui| {
-            egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| match app.st.page {
-                Page::General => general(app, ui),
-                Page::Hotkeys => hotkeys(app, ui),
-                Page::Diagnostics => diagnostics(app, ui),
-                Page::Updates => updates(app, ui),
-                Page::About => about(app, ui),
-            });
-        },
-    );
+    });
 }
 
 fn general(app: &mut App, ui: &mut egui::Ui) {
@@ -365,8 +341,7 @@ fn diagnostics(app: &mut App, ui: &mut egui::Ui) {
 
 fn updates(app: &mut App, ui: &mut egui::Ui) {
     ui.heading(t("settings.updates"));
-    ui.add_space(6.0);
-    ui.label(tf("updates.current", &[("v", VERSION.to_string())]));
+    ui.add_space(8.0);
     let state = app.updater.get();
     let (txt, col) = match &state {
         update::State::Idle => (t("updates.idle"), theme::DIM),
@@ -374,54 +349,102 @@ fn updates(app: &mut App, ui: &mut egui::Ui) {
         update::State::UpToDate => (t("updates.uptodate"), theme::GREEN),
         update::State::Available(r) => (tf("updates.available", &[("v", r.version.clone())]), theme::ACCENT),
         update::State::Downloading { .. } => (t("update.downloading"), theme::ACCENT),
-        update::State::Ready { .. } => (t("update.installing"), theme::ACCENT),
+        update::State::Ready { .. } => (t("updates.ready"), theme::ACCENT),
+        update::State::Installing => (t("update.installing"), theme::ACCENT),
         update::State::Failed(e) => (format!("{}: {e}", t("updates.failed")), theme::RED),
     };
-    ui.label(RichText::new(txt).color(col));
-    ui.horizontal(|ui| {
-        if ui.button(t("updates.check")).clicked() {
-            app.updater.check();
-        }
-        if let update::State::Available(_) = state {
-            if ui.add(theme::primary(t("update.now"))).clicked() {
-                app.settings.skipped_version = None;
-                app.update_hidden = false;
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        egui::Grid::new("upd_state").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+            ui.label(RichText::new(t("updates.installed")).color(theme::DIM));
+            ui.label(RichText::new(format!("v{VERSION}")).monospace());
+            ui.end_row();
+            ui.label(RichText::new(t("updates.status")).color(theme::DIM));
+            ui.label(RichText::new(txt).color(col));
+            ui.end_row();
+            ui.label(RichText::new(t("updates.last_check")).color(theme::DIM));
+            let last = app.settings.last_update_check;
+            ui.label(
+                RichText::new(if last == 0 {
+                    t("updates.never_checked")
+                } else {
+                    format!("{} {}", diag::format_date(last), diag::format_time(last))
+                })
+                .monospace(),
+            );
+            ui.end_row();
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui.button(t("updates.check")).clicked() {
+                app.settings.last_update_check = diag::now_secs();
+                app.settings.save();
+                app.updater.check();
             }
-        }
+            if let update::State::Available(_) | update::State::Ready { .. } = state {
+                if ui.add(theme::primary(t("update.now"))).clicked() {
+                    app.settings.skipped_version = None;
+                    app.update_hidden = false;
+                    app.overlay = None;
+                }
+            }
+        });
     });
-    let mut auto = app.settings.auto_update;
-    if ui.checkbox(&mut auto, t("updates.auto")).changed() {
-        app.settings.auto_update = auto;
+    ui.add_space(12.0);
+    theme::section(ui, &t("updates.options"));
+    let before = app.settings.clone();
+    egui::Grid::new("upd_opts").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+        ui.label(t("updates.when"));
+        egui::ComboBox::from_id_salt("upd_check").width(260.0).selected_text(t(app.settings.update_check.key())).show_ui(ui, |ui| {
+            for c in settings::UpdateCheck::ALL {
+                ui.selectable_value(&mut app.settings.update_check, c, t(c.key()));
+            }
+        });
+        ui.end_row();
+        ui.label(t("updates.found"));
+        ui.vertical(|ui| {
+            egui::ComboBox::from_id_salt("upd_action").width(260.0).selected_text(t(app.settings.update_action.key())).show_ui(ui, |ui| {
+                for a in settings::UpdateAction::ALL {
+                    ui.selectable_value(&mut app.settings.update_action, a, t(a.key())).on_hover_text(t(&format!("{}_tip", a.key())));
+                }
+            });
+            theme::note(ui, &t(&format!("{}_tip", app.settings.update_action.key())));
+        });
+        ui.end_row();
+        ui.label(t("updates.whats_new"));
+        ui.checkbox(&mut app.settings.show_whats_new, t("updates.whats_new_hint"));
+        ui.end_row();
+    });
+    if app.settings != before {
+        app.update_hidden = app.settings.update_action != settings::UpdateAction::Ask;
         app.settings.save();
     }
     ui.add_space(12.0);
     theme::section(ui, &t("updates.history"));
     for v in changelog::versions(&app.settings.language) {
-        ui.label(RichText::new(format!("v{}  {}", v.version, v.date)).strong());
+        ui.label(RichText::new(format!("v{}   {}", v.version, v.date)).strong());
+        ui.add_space(2.0);
         for e in &v.entries {
             changelog_line(ui, e);
         }
-        ui.add_space(8.0);
+        ui.add_space(10.0);
     }
 }
 
-fn about(app: &mut App, ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
+pub fn about(app: &mut App, ui: &mut egui::Ui) {
+    ui.add_space(20.0);
+    ui.vertical_centered(|ui| {
         if let Some(l) = &app.logo {
-            ui.add(egui::Image::new(l).fit_to_exact_size(egui::vec2(72.0, 72.0)));
+            ui.add(egui::Image::new(l).fit_to_exact_size(egui::vec2(80.0, 80.0)));
         }
-        ui.vertical(|ui| {
-            ui.label(RichText::new("Nyrex Magic DMX").size(24.0).strong());
-            ui.label(RichText::new(format!("v{VERSION}")).color(theme::DIM));
-            ui.label(t("about.by"));
-        });
+        ui.add_space(8.0);
+        ui.label(RichText::new("Nyrex Magic DMX").size(22.0).strong().color(Color32::WHITE));
+        ui.label(RichText::new(format!("v{VERSION}")).monospace().color(theme::DIM));
+        ui.add_space(6.0);
+        ui.label(t("about.by"));
+        ui.add_space(10.0);
+        ui.hyperlink_to("github.com/MarlonXDev/Nyrex-Magic-DMX", format!("https://github.com/{REPO}"));
+        ui.add_space(6.0);
+        ui.label(RichText::new(t("about.license_text")).color(theme::DIM).size(12.0));
     });
-    ui.add_space(10.0);
-    ui.label(t("about.text"));
-    ui.add_space(6.0);
-    ui.hyperlink_to("github.com/MarlonXDev/Nyrex-Magic-DMX", format!("https://github.com/{REPO}"));
-    ui.add_space(10.0);
-    theme::section(ui, &t("about.license"));
-    ui.label(t("about.license_text"));
-    ui.label(RichText::new(t("about.thanks")).color(theme::DIM));
 }

@@ -70,7 +70,7 @@ Root: HKA; Subkey: "Software\Classes\NyrexMagicDMX.Show\shell\open\command"; Val
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".nmdx"; ValueData: ""; Flags: uninsdeletekey
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall
+Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall; Check: ShouldRelaunch
 
 [Code]
 type
@@ -125,6 +125,11 @@ begin
     LicenseRead := True;
     UpdateLicenseState;
   end;
+end;
+
+function ShouldRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:norelaunch|0}') <> '1';
 end;
 
 procedure InitializeWizard;

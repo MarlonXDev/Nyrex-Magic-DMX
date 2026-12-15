@@ -34,6 +34,14 @@ pub fn apply(ctx: &egui::Context, scale: f32) {
     style.spacing.slider_width = 150.0;
     style.spacing.menu_margin = egui::Margin::same(4);
     style.spacing.window_margin = egui::Margin::same(12);
+    style.spacing.tooltip_width = 340.0;
+    style.spacing.scroll = egui::style::ScrollStyle {
+        bar_width: 12.0,
+        handle_min_length: 36.0,
+        bar_inner_margin: 2.0,
+        bar_outer_margin: 0.0,
+        ..egui::style::ScrollStyle::solid()
+    };
     let mut v = Visuals::dark();
     v.panel_fill = PANEL;
     v.window_fill = PANEL;
@@ -96,7 +104,19 @@ pub fn hint(ui: &mut egui::Ui, text: &str) {
     let col = if r.hovered() { TEXT } else { DIM };
     ui.painter().rect_stroke(rect, R, Stroke::new(1.0_f32, if r.hovered() { DIM } else { LINE }), egui::StrokeKind::Inside);
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", FontId::proportional(10.5), col);
-    r.on_hover_text(text);
+    r.on_hover_ui(|ui| {
+        ui.set_max_width(340.0);
+        ui.label(RichText::new(text).color(TEXT));
+    });
+}
+
+pub fn tip(r: egui::Response, title: &str, text: &str) -> egui::Response {
+    r.on_hover_ui(|ui| {
+        ui.set_max_width(340.0);
+        ui.label(RichText::new(title).strong().color(Color32::WHITE));
+        ui.add_space(2.0);
+        ui.label(RichText::new(text).color(TEXT));
+    })
 }
 
 pub fn note(ui: &mut egui::Ui, text: &str) {
@@ -133,5 +153,33 @@ pub fn arrow_button(ui: &mut egui::Ui, up: bool) -> egui::Response {
         (Pos2::new(c.x - 4.0, c.y - 2.5), Pos2::new(c.x + 4.0, c.y - 2.5), Pos2::new(c.x, c.y + 2.5))
     };
     p.add(egui::Shape::convex_polygon(vec![a, b, t], if r.hovered() { Color32::WHITE } else { TEXT }, Stroke::NONE));
+    r
+}
+
+pub fn nav_item(ui: &mut egui::Ui, text: &str, selected: bool, indent: f32) -> egui::Response {
+    let w = ui.available_width();
+    let h = if indent > 0.0 { 24.0 } else { 30.0 };
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(w, h), egui::Sense::click());
+    let p = ui.painter();
+    if selected {
+        p.rect_filled(rect, CornerRadius::ZERO, CARD_HI);
+        p.rect_filled(Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())), CornerRadius::ZERO, ACCENT);
+    } else if r.hovered() {
+        p.rect_filled(rect, CornerRadius::ZERO, CARD);
+    }
+    let size = if indent > 0.0 { 12.5 } else { 13.0 };
+    let col = if selected {
+        Color32::WHITE
+    } else if indent > 0.0 {
+        DIM.lerp_to_gamma(TEXT, 0.6)
+    } else {
+        TEXT
+    };
+    let galley = p.layout(text.to_string(), FontId::proportional(size), col, (w - 20.0 - indent).max(40.0));
+    let pos = Pos2::new(rect.left() + 14.0 + indent, rect.center().y - galley.size().y / 2.0);
+    p.galley(pos, galley, col);
+    if r.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     r
 }

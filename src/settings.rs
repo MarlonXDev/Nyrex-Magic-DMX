@@ -47,12 +47,63 @@ pub fn qlc_fixture_dirs() -> Vec<PathBuf> {
     v
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum UpdateCheck {
+    #[default]
+    EveryStart,
+    Daily,
+    Weekly,
+    Never,
+}
+
+impl UpdateCheck {
+    pub const ALL: [UpdateCheck; 4] = [UpdateCheck::EveryStart, UpdateCheck::Daily, UpdateCheck::Weekly, UpdateCheck::Never];
+    pub fn key(self) -> &'static str {
+        match self {
+            UpdateCheck::EveryStart => "updates.check_start",
+            UpdateCheck::Daily => "updates.check_daily",
+            UpdateCheck::Weekly => "updates.check_weekly",
+            UpdateCheck::Never => "updates.check_never",
+        }
+    }
+    pub fn due(self, last: u64, now: u64) -> bool {
+        match self {
+            UpdateCheck::EveryStart => true,
+            UpdateCheck::Daily => now.saturating_sub(last) >= 86_400,
+            UpdateCheck::Weekly => now.saturating_sub(last) >= 7 * 86_400,
+            UpdateCheck::Never => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum UpdateAction {
+    #[default]
+    Ask,
+    Badge,
+    OnClose,
+}
+
+impl UpdateAction {
+    pub const ALL: [UpdateAction; 3] = [UpdateAction::Ask, UpdateAction::Badge, UpdateAction::OnClose];
+    pub fn key(self) -> &'static str {
+        match self {
+            UpdateAction::Ask => "updates.action_ask",
+            UpdateAction::Badge => "updates.action_badge",
+            UpdateAction::OnClose => "updates.action_close",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub language: String,
     pub last_seen_version: Option<String>,
-    pub auto_update: bool,
+    pub update_check: UpdateCheck,
+    pub update_action: UpdateAction,
+    pub show_whats_new: bool,
+    pub last_update_check: u64,
     pub recent: Vec<String>,
     pub engine_rate: f32,
     pub osc_control: bool,
@@ -70,7 +121,10 @@ impl Default for Settings {
         Self {
             language: "en".into(),
             last_seen_version: None,
-            auto_update: true,
+            update_check: UpdateCheck::EveryStart,
+            update_action: UpdateAction::Ask,
+            show_whats_new: true,
+            last_update_check: 0,
             recent: Vec::new(),
             engine_rate: 44.0,
             osc_control: false,
@@ -107,5 +161,27 @@ impl Settings {
         self.recent.retain(|p| p != path);
         self.recent.insert(0, path.to_string());
         self.recent.truncate(10);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_schedule() {
+        assert!(UpdateCheck::EveryStart.due(100, 100));
+        assert!(!UpdateCheck::Daily.due(100, 100 + 3600));
+        assert!(UpdateCheck::Daily.due(100, 100 + 86_400));
+        assert!(!UpdateCheck::Weekly.due(0, 6 * 86_400));
+        assert!(!UpdateCheck::Never.due(0, u64::MAX));
+    }
+
+    #[test]
+    fn old_settings_still_load() {
+        let s: Settings = serde_json::from_str(r#"{"language":"de","auto_update":true}"#).unwrap();
+        assert_eq!(s.language, "de");
+        assert_eq!(s.update_check, UpdateCheck::EveryStart);
+        assert!(s.show_whats_new);
     }
 }

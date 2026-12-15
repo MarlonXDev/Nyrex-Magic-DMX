@@ -51,7 +51,7 @@ pub fn import_qxf(app: &mut App) {
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
-        if ui.add(theme::primary(t("fixtures.add"))).clicked() {
+        if theme::tip(ui.add(theme::primary(t("fixtures.add"))), &t("fixtures.add"), &t("fixtures.add_tip")).clicked() {
             let universe = app.fx.selected.and_then(|id| app.project.fixture(id)).map(|f| f.universe).unwrap_or(0);
             app.fx.add = Some(AddDialog {
                 search: String::new(),
@@ -65,20 +65,43 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 gap: 0,
             });
         }
-        if ui.button(t("menu.import_qxf")).clicked() {
-            import_qxf(app);
-        }
-        let label = match app.library.qlc_count() {
-            Some(n) => tf("fixtures.qlc_found", &[("n", n.to_string())]),
-            None => t("fixtures.qlc_scanning"),
-        };
-        if ui.button(t("fixtures.rescan")).on_hover_text(t("fixtures.rescan_hint")).clicked() {
-            if let Ok(mut s) = app.library.qlc.lock() {
-                *s = None;
+        let count = app.library.qlc_count();
+        ui.menu_button(t("fixtures.library"), |ui| {
+            ui.set_min_width(300.0);
+            if ui
+                .add(egui::Button::new(t("fixtures.import_file")).frame(false).min_size(egui::vec2(290.0, 24.0)))
+                .on_hover_text(t("fixtures.import_file_tip"))
+                .clicked()
+            {
+                ui.close_menu();
+                import_qxf(app);
             }
-            app.library.scan_qlc();
-        }
-        ui.label(RichText::new(label).color(theme::DIM).small());
+            if ui
+                .add(egui::Button::new(t("fixtures.rescan")).frame(false).min_size(egui::vec2(290.0, 24.0)))
+                .on_hover_text(t("fixtures.rescan_hint"))
+                .clicked()
+            {
+                ui.close_menu();
+                if let Ok(mut s) = app.library.qlc.lock() {
+                    *s = None;
+                }
+                app.library.scan_qlc();
+            }
+            ui.separator();
+            let line = match count {
+                Some(n) => tf("fixtures.qlc_found", &[("n", n.to_string())]),
+                None => t("fixtures.qlc_scanning"),
+            };
+            ui.label(RichText::new(line).size(11.5).color(theme::DIM));
+            ui.label(RichText::new(tf("fixtures.own_count", &[("n", app.library.user.len().to_string())])).size(11.5).color(theme::DIM));
+        })
+        .response
+        .on_hover_text(t("fixtures.library_tip"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let n = app.project.fixtures.len();
+            let ch: usize = app.project.fixtures.iter().map(|f| f.channels.len()).sum();
+            ui.label(RichText::new(tf("fixtures.summary", &[("n", n.to_string()), ("c", ch.to_string())])).color(theme::DIM));
+        });
     });
     ui.add_space(6.0);
     if app.fx.selected.is_some() {

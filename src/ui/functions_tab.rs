@@ -42,7 +42,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
             egui::Grid::new("fn_new").num_columns(2).spacing([6.0, 6.0]).show(ui, |ui| {
                 for (i, ft) in FunctionType::ALL.into_iter().enumerate() {
-                    if ui.add_sized([136.0, 24.0], egui::Button::new(format!("+ {}", t(ft.key())))).clicked() {
+                    if theme::tip(
+                        ui.add_sized([136.0, 24.0], egui::Button::new(format!("+ {}", t(ft.key())))),
+                        &t(ft.key()),
+                        &t(&format!("{}_tip", ft.key())),
+                    )
+                    .clicked()
+                    {
                         new_function(app, ft);
                     }
                     if i % 2 == 1 {
