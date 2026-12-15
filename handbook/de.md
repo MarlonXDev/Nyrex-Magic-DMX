@@ -23,9 +23,9 @@ Blau unterstrichene Wörter sind Links. Sie springen zu einem anderen Kapitel od
 
 Die oberste Zeile enthält die zwei Menüs und die Arbeitsbereiche.
 
-- **File** (Datei) hat Neue Show, Öffnen, die zuletzt geöffneten Shows, Speichern, Speichern unter, den Import von QLC+-Shows, Einstellungen und Beenden.
+- **File** (Datei) hat Neue Show, Öffnen, die zuletzt geöffneten Shows, Speichern, Speichern unter, den Import von QLC+-Shows, das Bühnenfenster, Einstellungen und Beenden.
 - **Help** (Hilfe) öffnet dieses Handbuch und das Fenster Über.
-- Die Tabs **Fixtures**, **Funktionen**, **Virtual Console**, **Simple Desk**, **Ein- / Ausgänge**, **Monitor** und **Show** sind die Arbeitsbereiche. Fahr mit der Maus über einen Tab, um zu sehen, wofür er ist.
+- Die Tabs **Fixtures**, **Funktionen**, **Virtual Console**, **Simple Desk**, **Ein- / Ausgänge**, **Monitor**, **Show** und **Bühne** sind die Arbeitsbereiche. Fahr mit der Maus über einen Tab, um zu sehen, wofür er ist.
 
 Wenn eine neue Version da ist, erscheint über den Menüs eine lila Leiste. **Jetzt aktualisieren** installiert sie, **Was ist neu** zeigt die Release-Notizen, das X blendet die Leiste bis später aus (ein kleiner oranger Knopf oben rechts holt sie zurück).
 
@@ -284,7 +284,10 @@ Mit **Fertig** wieder spielen.
 
 - **Button**: Funktion an und aus, Flash solange gedrückt, Blackout, alles stoppen, Tap-Tempo oder nächster/vorheriger Schritt eines Chasers.
 - **Fader**: Funktions-Intensität (startet und stoppt die Funktion auch), Kanalwert für gewählte Kanäle, Grand Master, BPM (60 bis 200) oder Effekt-Tempo (0,25× bis 4×).
-- **XY-Pad**: Pan und Tilt der gewählten Moving Heads, mit 16 Bit, wenn das Fixture Fein-Kanäle hat.
+- **XY-Pad**: der Kasten mit dem Punkt, wie bei QLC+. Klick oder zieh darin, und die gewählten Moving Heads folgen: links und rechts ist Pan, hoch und runter ist Tilt, mit 16 Bit, wenn das Fixture Fein-Kanäle hat. Shift+ziehen bewegt fein, ein Doppelklick gibt die Heads an die Show zurück. **Fächer** in den Einstellungen verteilt die Heads links und rechts um den Punkt. Das **+** unter dem Pad speichert die aktuelle Position als nummerierten Knopf; ein Klick darauf fährt die Heads wieder dorthin.
+- **Speed Dial**: ein Drehregler für das globale Tempo. Zieh ihn hoch oder runter oder nutze das Mausrad (Shift für kleine Schritte). Die Knöpfe darunter halbieren, senken, tappen, erhöhen und verdoppeln das BPM; das Licht blinkt im Takt.
+- **Uhr**: Uhrzeit, Stoppuhr oder Countdown, zum Beispiel für Set-Zeiten. Ein Klick startet oder stoppt, **Zurück** setzt zurück. Ein abgelaufener Countdown blinkt rot.
+- **Rahmen**: ein Kasten mit Titel, der Widgets gruppiert. Im Bearbeiten-Modus ziehst du ihn an seiner Titelleiste, und alles, was ganz darin liegt, wandert mit. Als **Solo-Rahmen** läuft darin immer nur ein Button: Startest du einen, stoppen die anderen.
 - **Farbwähler**: zwölf Farben und Aus für die gewählten RGB-Fixtures.
 - **Cue-Liste**: die Schritte eines Chasers mit ihren Zeiten.
 - **Text**: eine Überschrift, um die Seite zu gliedern.
@@ -393,6 +396,37 @@ Der Tab [Show](tab:show) plant ein ganzes Set im Voraus, auf einer Zeitleiste wi
 - Das Mausrad scrollt durch die Zeit, **Strg+Mausrad** zoomt an der Maus, **Shift+Mausrad** scrollt die Spuren, und mit der rechten Maustaste ziehst du die Ansicht. **Ganze Show** passt alles auf den Bildschirm.
 - Eine laufende Show arbeitet mit der Konsole zusammen. Wenn du auf der Konsole etwas startest, übernimmt es diese Lampen; **ALLES STOPP** stoppt auch die Show.
 
+## Bühne
+
+Der Tab [Bühne](tab:stage) zeigt deine Lampen in 3D, wie die Visualizer großer Lichtprogramme. Moving Heads drehen sich mit Pan und Tilt, Farben und Helligkeit folgen live der Ausgabe, und Strahlen und Lichtkegel zeigen, wohin jede Lampe zeigt. Deine Location oder VRChat-Welt lässt sich als 3D-Modell laden, und die Lampen beleuchten sie.
+
+![Die Bühne mit Moving Heads, Washes und Pars](img:stage)
+
+### Ein 3D-Modell laden
+
+Drück **Modell laden…** und wähl eine Datei:
+
+- **FBX** (binär, Version 7 oder neuer). Eine VRChat-Welt lässt sich aus Unity mit dem Paket FBX Exporter exportieren: die Weltobjekte auswählen, Rechtsklick, **Export To FBX**.
+- **glTF / GLB**, zum Beispiel aus Blender oder aus Unity mit UniGLTF.
+- **OBJ** mit seiner MTL-Datei für die Farben.
+
+Das Modell wird im Hintergrund eingelesen, das Programm läuft also weiter, während eine große Welt lädt. Die Farben kommen aus den Materialien; Texturen werden als ihre Durchschnittsfarbe gezeigt. **Größe** stellt die Größe ein: Ist das Modell hundertmal zu groß, wurde es in Zentimetern gebaut, drück **×0.01**. **Drehen**, **Verschieben** und **Raumlicht** platzieren das Modell und stellen ein, wie hell es ohne deine Lampen ist. **Entfernen** nimmt es wieder raus. Das Modell wird nicht in die Show kopiert; lass die Datei, wo sie ist.
+
+### Die Lampen platzieren
+
+Jedes Fixture der Show erscheint in der 3D-Ansicht. Moving Heads hängen in einer Reihe an einer Traverse, die anderen Lampen davor, bis du sie selbst platzierst. Klick eine Lampe in der Liste oder in der Ansicht an, um sie zu ändern:
+
+- **Position** in Metern und **Drehung** in Grad. In der Ansicht verschiebt **Shift+ziehen** die gewählte Lampe über den Boden und **Alt+ziehen** ändert ihre Höhe.
+- **Hängend** dreht die Lampe auf den Kopf, wie an einer Traverse.
+- **Abstrahlwinkel** ist die Öffnung des Lichtkegels. **Pan-Bereich** und **Tilt-Bereich** müssen zum Fixture passen (oft 540° und 270°), damit die Heads in dieselbe Richtung zeigen wie die echten.
+- **Zurück auf automatisch** gibt der Lampe wieder ihren automatischen Platz, **Automatisch anordnen** macht das für alle Lampen.
+
+In der Ansicht drehst du die Kamera mit der linken Maustaste, verschiebst sie mit der rechten und zoomst mit dem Mausrad. **Vorne**, **Oben**, **Seite** und **Schräg** springen zu festen Ansichten, ein Doppelklick auf eine Lampe holt sie in die Mitte. **Strahlen**, **Boden und Raster** und **Nebel** stellen ein, was gezeigt wird und wie stark die Strahlen in der Luft zu sehen sind.
+
+### Bühnenfenster auf einem zweiten Bildschirm
+
+**Eigenes Fenster** in der Ansicht, **Datei > Bühnenfenster öffnen** oder **Shift+F9** öffnet die 3D-Ansicht in einem eigenen Fenster. Zieh es auf einen zweiten Bildschirm und behalte das Programm auf dem Hauptbildschirm; **Vollbild** oder **F11** füllt diesen Bildschirm, **Esc** beendet das Vollbild. Schließen wie jedes andere Fenster. Das Fenster hat seine eigene Kamera, Tab und Fenster können also verschiedene Ansichten zeigen.
+
 ## Wie die Ausgabe gemischt wird
 
 Für jeden Kanal berechnet das Programm etwa 44-mal pro Sekunde einen Wert:
@@ -417,7 +451,8 @@ Für jeden Kanal berechnet das Programm etwa 44-mal pro Sekunde einen Wert:
 - **Strg+R**: alle Simple-Desk-Kanäle freigeben
 - **Bild hoch / Bild runter**: vorherige oder nächste Konsolen-Seite, **Strg+1 … Strg+5**: Konsolen-Seite 1 bis 5
 - **Strg+E**: Konsole Bearbeiten an oder aus
-- **F2 … F8**: Fixtures, Funktionen, Virtual Console, Simple Desk, Ein- / Ausgänge, Monitor, Show
+- **F2 … F9**: Fixtures, Funktionen, Virtual Console, Simple Desk, Ein- / Ausgänge, Monitor, Show, Bühne
+- **Shift+F9**: Bühnenfenster öffnen oder schließen, **F11** im Bühnenfenster: Vollbild
 - Im Tab Show: **Leertaste** abspielen und pausieren, **Pos1** zurück zum Anfang, **Links / Rechts** Abspielkopf um 1 s (Shift 10 s), **Entf** Clips entfernen, **Strg+D** duplizieren, **Strg+K** am Abspielkopf schneiden, **Strg+C / X / V** kopieren, ausschneiden, einfügen, **Strg+A** alles auswählen, **Strg+Z / Strg+Y** rückgängig und wiederholen, **+ / −** zoomen, `\` ganze Show
 - **F11**: Vollbild
 

@@ -13,6 +13,7 @@ mod library;
 mod midi;
 mod model;
 mod qlc;
+mod scene3d;
 mod settings;
 mod templates;
 mod ui;
@@ -106,6 +107,6 @@ fn main() -> eframe::Result<()> {
     if let Some(i) = icon {
         viewport = viewport.with_icon(std::sync::Arc::new(i));
     }
-    let options = eframe::NativeOptions { viewport, ..Default::default() };
+    let options = eframe::NativeOptions { viewport, depth_buffer: 24, ..Default::default() };
     eframe::run_native("Nyrex Magic DMX", options, Box::new(move |cc| Ok(Box::new(ui::App::new(cc, open)))))
 }

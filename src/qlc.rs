@@ -795,7 +795,7 @@ fn walk_vc(
             }
             "XYPad" => {
                 let fixtures = children(c, "Fixture").filter_map(|f| attr::<u32>(f, "ID").and_then(|q| fix_map.get(&q).copied())).collect();
-                Some(WidgetKind::XyPad { fixtures, x: 0.5, y: 0.5 })
+                Some(WidgetKind::XyPad { fixtures, x: 0.5, y: 0.5, spread: 0.0, spots: Vec::new() })
             }
             "Label" => Some(WidgetKind::Label),
             "SpeedDial" => {

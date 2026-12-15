@@ -1,6 +1,6 @@
 [package]
 name = "nyrex-magic-dmx"
-version = "0.4.2"
+version = "0.5.0"
 edition = "2021"
 authors = ["NyrexFur (MarlonXDev)"]
 description = "Desktop DMX lighting control with Art-Net, sACN, OSC, virtual console and QLC+ import"
@@ -16,6 +16,11 @@ path = "src/main.rs"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 egui = "0.31"
 egui_extras = { version = "0.31", default-features = false }
+glam = "0.29"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+gltf = { version = "1", default-features = false, features = ["import", "utils", "names"] }
+tobj = "4"
+miniz_oxide = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 roxmltree = "0.20"

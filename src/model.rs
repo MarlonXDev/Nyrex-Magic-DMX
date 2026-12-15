@@ -754,13 +754,53 @@ impl SliderMode {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum WidgetKind {
-    Button { action: ButtonAction, function: Option<u32> },
-    Slider { mode: SliderMode, value: u8 },
-    XyPad { fixtures: Vec<u32>, x: f32, y: f32 },
-    ColorPicker { fixtures: Vec<u32>, color: [u8; 3] },
-    CueList { chaser: Option<u32> },
+    Button {
+        action: ButtonAction,
+        function: Option<u32>,
+    },
+    Slider {
+        mode: SliderMode,
+        value: u8,
+    },
+    XyPad {
+        fixtures: Vec<u32>,
+        x: f32,
+        y: f32,
+        #[serde(default)]
+        spread: f32,
+        #[serde(default)]
+        spots: Vec<[f32; 2]>,
+    },
+    ColorPicker {
+        fixtures: Vec<u32>,
+        color: [u8; 3],
+    },
+    CueList {
+        chaser: Option<u32>,
+    },
     Label,
-    Preset { fixtures: Vec<u32>, preset: PresetKind },
+    Preset {
+        fixtures: Vec<u32>,
+        preset: PresetKind,
+    },
+    SpeedDial,
+    Clock {
+        mode: ClockMode,
+        #[serde(default)]
+        seconds: u32,
+    },
+    Frame {
+        #[serde(default)]
+        solo: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ClockMode {
+    #[default]
+    Time,
+    Stopwatch,
+    Countdown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -790,6 +830,9 @@ impl WidgetKind {
             WidgetKind::CueList { .. } => "widget.cuelist",
             WidgetKind::Label => "widget.label",
             WidgetKind::Preset { .. } => "widget.preset",
+            WidgetKind::SpeedDial => "widget.speed",
+            WidgetKind::Clock { .. } => "widget.clock",
+            WidgetKind::Frame { .. } => "widget.frame",
         }
     }
 }
@@ -864,10 +907,12 @@ pub enum GlobalAction {
     TabMonitor,
     Fullscreen,
     TabShow,
+    TabStage,
+    StageWindow,
 }
 
 impl GlobalAction {
-    pub const ALL: [GlobalAction; 27] = [
+    pub const ALL: [GlobalAction; 29] = [
         GlobalAction::Blackout,
         GlobalAction::StopAll,
         GlobalAction::StopLast,
@@ -894,6 +939,8 @@ impl GlobalAction {
         GlobalAction::TabIo,
         GlobalAction::TabMonitor,
         GlobalAction::TabShow,
+        GlobalAction::TabStage,
+        GlobalAction::StageWindow,
         GlobalAction::Fullscreen,
     ];
     pub fn key(self) -> &'static str {
@@ -926,6 +973,8 @@ impl GlobalAction {
             TabMonitor => "action.tab_monitor",
             Fullscreen => "action.fullscreen",
             TabShow => "action.tab_show",
+            TabStage => "action.tab_stage",
+            StageWindow => "action.stage_window",
         }
     }
 }
@@ -964,6 +1013,8 @@ pub fn default_hotkeys() -> Vec<GlobalHotkey> {
         k(TabIo, K::F6, false, false, false),
         k(TabMonitor, K::F7, false, false, false),
         k(TabShow, K::F8, false, false, false),
+        k(TabStage, K::F9, false, false, false),
+        k(StageWindow, K::F9, false, true, false),
         k(Fullscreen, K::F11, false, false, false),
     ]
 }
@@ -1050,6 +1101,86 @@ pub struct Project {
     pub next_id: u32,
     #[serde(default)]
     pub shows: Vec<Show>,
+    #[serde(default)]
+    pub stage: Stage,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StageModel {
+    pub path: String,
+    #[serde(default = "one_f")]
+    pub scale: f32,
+    #[serde(default)]
+    pub offset: [f32; 3],
+    #[serde(default)]
+    pub rotation: f32,
+    #[serde(default = "one_f")]
+    pub brightness: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StageFixture {
+    pub fixture: u32,
+    pub pos: [f32; 3],
+    #[serde(default)]
+    pub rot: [f32; 3],
+    #[serde(default = "pan_range")]
+    pub pan_range: f32,
+    #[serde(default = "tilt_range")]
+    pub tilt_range: f32,
+    #[serde(default = "beam_angle")]
+    pub beam: f32,
+    #[serde(default)]
+    pub hanging: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StageCamera {
+    pub target: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub dist: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stage {
+    #[serde(default)]
+    pub model: Option<StageModel>,
+    #[serde(default)]
+    pub fixtures: Vec<StageFixture>,
+    #[serde(default = "haze")]
+    pub haze: f32,
+    #[serde(default = "yes_b")]
+    pub beams: bool,
+    #[serde(default = "yes_b")]
+    pub floor: bool,
+    #[serde(default)]
+    pub camera: Option<StageCamera>,
+}
+
+impl Default for Stage {
+    fn default() -> Self {
+        Self { model: None, fixtures: Vec::new(), haze: haze(), beams: true, floor: true, camera: None }
+    }
+}
+
+fn one_f() -> f32 {
+    1.0
+}
+fn yes_b() -> bool {
+    true
+}
+fn haze() -> f32 {
+    0.5
+}
+fn pan_range() -> f32 {
+    540.0
+}
+fn tilt_range() -> f32 {
+    270.0
+}
+fn beam_angle() -> f32 {
+    14.0
 }
 
 fn bpm() -> f32 {
@@ -1076,6 +1207,7 @@ impl Default for Project {
             bpm: 128.0,
             next_id: 1,
             shows: Vec::new(),
+            stage: Stage::default(),
         }
     }
 }

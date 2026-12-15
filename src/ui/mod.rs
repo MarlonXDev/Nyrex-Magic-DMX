@@ -7,8 +7,10 @@ mod handbook;
 pub mod icons;
 mod io_tab;
 mod monitor;
+mod render3d;
 mod settings_tab;
 mod show_tab;
+mod stage_tab;
 pub mod theme;
 
 use crate::changelog;
@@ -37,6 +39,7 @@ pub enum Tab {
     Io,
     Monitor,
     Show,
+    Stage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,7 +50,7 @@ pub enum Overlay {
 }
 
 impl Tab {
-    const ALL: [Tab; 7] = [Tab::Fixtures, Tab::Functions, Tab::Console, Tab::Desk, Tab::Io, Tab::Monitor, Tab::Show];
+    const ALL: [Tab; 8] = [Tab::Fixtures, Tab::Functions, Tab::Console, Tab::Desk, Tab::Io, Tab::Monitor, Tab::Show, Tab::Stage];
     fn key(self) -> &'static str {
         match self {
             Tab::Fixtures => "tab.fixtures",
@@ -57,6 +60,7 @@ impl Tab {
             Tab::Io => "tab.io",
             Tab::Monitor => "tab.monitor",
             Tab::Show => "tab.show",
+            Tab::Stage => "tab.stage",
         }
     }
     fn tip(self) -> &'static str {
@@ -68,6 +72,7 @@ impl Tab {
             Tab::Io => "tab.io_tip",
             Tab::Monitor => "tab.monitor_tip",
             Tab::Show => "tab.show_tip",
+            Tab::Stage => "tab.stage_tip",
         }
     }
 }
@@ -117,6 +122,7 @@ pub struct App {
     pub hb: handbook::State,
     pub st: settings_tab::State,
     pub show_ui: show_tab::State,
+    pub stage_ui: stage_tab::State,
     applied_scale: f32,
     last_poll: f64,
     fullscreen: bool,
@@ -189,6 +195,7 @@ impl App {
             hb: Default::default(),
             st: Default::default(),
             show_ui: Default::default(),
+            stage_ui: Default::default(),
             applied_scale: settings.ui_scale,
             last_poll: 0.0,
             fullscreen: false,
@@ -594,6 +601,8 @@ impl App {
             GlobalAction::TabIo => self.tab = Tab::Io,
             GlobalAction::TabMonitor => self.tab = Tab::Monitor,
             GlobalAction::TabShow => self.tab = Tab::Show,
+            GlobalAction::TabStage => self.tab = Tab::Stage,
+            GlobalAction::StageWindow => self.stage_ui.window = !self.stage_ui.window,
             GlobalAction::Fullscreen => self.fullscreen = !self.fullscreen,
         }
     }
@@ -1049,6 +1058,12 @@ impl App {
             Self::menu_sep(ui);
             if Self::menu_item(ui, t("menu.import_qxw"), "") {
                 action = Some(4);
+            }
+            Self::menu_sep(ui);
+            let label = if self.stage_ui.window { t("menu.stage_window_close") } else { t("menu.stage_window") };
+            if Self::menu_item(ui, label, "Shift+F9") {
+                self.stage_ui.window = !self.stage_ui.window;
+                ui.close_menu();
             }
             Self::menu_sep(ui);
             if Self::menu_item(ui, t("menu.settings"), "Ctrl+,") {
@@ -1573,8 +1588,10 @@ impl App {
                 Tab::Io => io_tab::show(self, ui),
                 Tab::Monitor => monitor::show(self, ui),
                 Tab::Show => show_tab::show(self, ui),
+                Tab::Stage => stage_tab::show(self, ui),
             }
         });
+        stage_tab::window(self, ctx);
         self.overlays(ctx);
         self.dialogs(ctx);
         self.push_project();

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0] - 2026-12-15
+- New: Stage tab with a live 3D view of all lights: moving heads follow pan and tilt, colors, brightness, beams and light pools follow the output
+- New: Load a 3D model of the venue or a VRChat world as FBX, glTF/GLB or OBJ; the lights light it up
+- New: Place lights in 3D with position, rotation, hanging, beam angle and pan and tilt range, by numbers or with the mouse
+- New: Stage window that can be moved to a second screen and switched to full screen (File menu, Shift+F9)
+- New: XY pad with fan spread, saved positions as buttons, fine moves with Shift and release by double-click
+- New: Speed dial widget for the global tempo with tap, half, double and fine steps
+- New: Clock widget with time of day, stopwatch and countdown
+- New: Frame widget that groups widgets and moves them along, also as a solo frame where only one button runs at a time
+- New: F9 opens the Stage tab
+- Changed: New console widgets are placed on a free spot of the page
+- Changed: A new XY pad takes all moving heads of the show
+
 ## [0.4.2] - 2026-12-15
 - New: Show clips can be dragged with the left mouse button onto other tracks
 - New: Select several clips with a frame or Shift+click and move, duplicate or delete them together

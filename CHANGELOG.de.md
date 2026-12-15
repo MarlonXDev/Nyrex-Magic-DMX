@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.5.0] - 2026-12-15
+- Neu: Tab Bühne mit einer Live-3D-Ansicht aller Lampen: Moving Heads folgen Pan und Tilt, Farben, Helligkeit, Strahlen und Lichtkegel folgen der Ausgabe
+- Neu: 3D-Modell der Location oder einer VRChat-Welt als FBX, glTF/GLB oder OBJ laden; die Lampen beleuchten es
+- Neu: Lampen in 3D platzieren mit Position, Drehung, hängend, Abstrahlwinkel und Pan- und Tilt-Bereich, per Zahl oder mit der Maus
+- Neu: Bühnenfenster, das sich auf einen zweiten Bildschirm ziehen und auf Vollbild schalten lässt (Menü Datei, Shift+F9)
+- Neu: XY-Pad mit Fächer, gespeicherten Positionen als Knöpfe, feinem Bewegen mit Shift und Freigeben per Doppelklick
+- Neu: Widget Speed Dial für das globale Tempo mit Tap, halb, doppelt und feinen Schritten
+- Neu: Widget Uhr mit Uhrzeit, Stoppuhr und Countdown
+- Neu: Widget Rahmen, das Widgets gruppiert und mitnimmt, auch als Solo-Rahmen, in dem immer nur ein Button läuft
+- Neu: F9 öffnet den Tab Bühne
+- Änderung: Neue Konsolen-Widgets werden auf einen freien Platz der Seite gesetzt
+- Änderung: Ein neues XY-Pad nimmt alle Moving Heads der Show
+
 ## [0.4.2] - 2026-12-15
 - Neu: Show-Clips lassen sich mit der linken Maustaste auf andere Spuren ziehen
 - Neu: Mehrere Clips per Rahmen oder Shift+Klick auswählen und zusammen verschieben, duplizieren oder löschen

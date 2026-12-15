@@ -13,13 +13,14 @@ pub struct State {
     last_search: String,
 }
 
-pub const IMAGES: [(&str, &[u8]); 6] = [
+pub const IMAGES: [(&str, &[u8]); 7] = [
     ("main", include_bytes!("../../handbook/img/main.png")),
     ("gallery", include_bytes!("../../handbook/img/gallery.png")),
     ("desk", include_bytes!("../../handbook/img/desk.png")),
     ("show", include_bytes!("../../handbook/img/show.png")),
     ("io", include_bytes!("../../handbook/img/io.png")),
     ("effect", include_bytes!("../../handbook/img/effect.png")),
+    ("stage", include_bytes!("../../handbook/img/stage.png")),
 ];
 
 fn texture(app: &mut App, ctx: &egui::Context, name: &str) -> Option<egui::TextureHandle> {
@@ -287,6 +288,7 @@ fn rich(ui: &mut egui::Ui, segs: Vec<Seg>, blocks: &[Block], click: &mut Option<
                                 "io" => Some(Io),
                                 "monitor" => Some(Monitor),
                                 "show" => Some(Show),
+                                "stage" => Some(Stage),
                                 _ => None,
                             };
                             if let Some(t) = t {

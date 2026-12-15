@@ -21,6 +21,9 @@ pub struct State {
     clip: Vec<Widget>,
     pan: std::collections::HashMap<usize, Vec2>,
     panning: bool,
+    clocks: std::collections::HashMap<u32, (bool, Option<std::time::Instant>, f64)>,
+    view_w: f32,
+    frame_children: Vec<(u32, Vec2)>,
 }
 
 type Snapshot = (VirtualConsole, Vec<Function>);
@@ -278,6 +281,42 @@ fn apply_xy(app: &App, fixtures: &[u32], x: f32, y: f32) {
     }
 }
 
+fn apply_xy_spread(app: &App, fixtures: &[u32], x: f32, y: f32, spread: f32) {
+    let n = fixtures.len();
+    for (i, fid) in fixtures.iter().enumerate() {
+        let off = if n > 1 { spread * (i as f32 / (n - 1) as f32 - 0.5) } else { 0.0 };
+        apply_xy(app, &[*fid], (x + off).clamp(0.0, 1.0), y);
+    }
+}
+
+fn release_xy(app: &App, fixtures: &[u32]) {
+    for fid in fixtures {
+        for k in [ChannelKind::Pan, ChannelKind::PanFine, ChannelKind::Tilt, ChannelKind::TiltFine] {
+            set_kind(app, *fid, k, None);
+        }
+    }
+}
+
+fn solo_others(app: &App, id: u32) -> Vec<u32> {
+    let Some(page) = app.project.console.pages.iter().find(|p| p.widgets.iter().any(|w| w.id == id)) else { return Vec::new() };
+    let Some(me) = page.widgets.iter().find(|w| w.id == id) else { return Vec::new() };
+    let rect = |w: &Widget| Rect::from_min_size(Pos2::new(w.x, w.y), Vec2::new(w.w, w.h));
+    let center = rect(me).center();
+    let mut out = Vec::new();
+    for fr in page.widgets.iter().filter(|w| matches!(w.kind, WidgetKind::Frame { solo: true }) && rect(w).contains(center)) {
+        let fr_r = rect(fr);
+        for o in &page.widgets {
+            if o.id == id || !fr_r.contains(rect(o).center()) {
+                continue;
+            }
+            if let WidgetKind::Button { action: ButtonAction::Toggle | ButtonAction::Flash, function: Some(f) } = o.kind {
+                out.push(f);
+            }
+        }
+    }
+    out
+}
+
 fn apply_color(app: &App, fixtures: &[u32], c: Option<[u8; 3]>) {
     for fid in fixtures {
         match c {
@@ -355,6 +394,17 @@ pub fn trigger(app: &mut App, id: u32, pressed: bool, value: Option<f32>) {
             _ if !pressed => {}
             ButtonAction::Toggle => {
                 if let Some(f) = function {
+                    if !app.engine.with(|s| s.is_running(f)) {
+                        for o in solo_others(app, id) {
+                            if o != f {
+                                app.engine.with(|s| {
+                                    if s.is_running(o) {
+                                        s.stop(o)
+                                    }
+                                });
+                            }
+                        }
+                    }
                     start_function(app, f);
                     app.engine.with(|s| s.toggle(f));
                 }
@@ -942,15 +992,32 @@ fn new_widget(app: &mut App, kind: WidgetKind) {
         WidgetKind::CueList { .. } => (260.0, 280.0),
         WidgetKind::Label => (200.0, 30.0),
         WidgetKind::Preset { .. } => (100.0, 56.0),
+        WidgetKind::SpeedDial => (170.0, 220.0),
+        WidgetKind::Clock { .. } => (220.0, 96.0),
+        WidgetKind::Frame { .. } => (320.0, 220.0),
     };
     let caption = t(kind.key());
     let pan = app.vc.pan.get(&page).copied().unwrap_or(Vec2::ZERO);
-    let mut x = snap(pan.x.max(0.0) + 20.0, 10.0);
-    let mut y = snap(pan.y.max(0.0) + 20.0, 10.0);
-    while app.project.console.pages[page].widgets.iter().any(|o| (o.x - x).abs() < 1.0 && (o.y - y).abs() < 1.0) {
-        x += 20.0;
-        y += 20.0;
+    let x0 = snap(pan.x.max(0.0) + 20.0, 10.0);
+    let y0 = snap(pan.y.max(0.0) + 20.0, 10.0);
+    let view_w = app.vc.view_w.max(400.0);
+    let free = |x: f32, y: f32| {
+        let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h)).expand(6.0);
+        !app.project.console.pages[page].widgets.iter().any(|o| r.intersects(Rect::from_min_size(Pos2::new(o.x, o.y), Vec2::new(o.w, o.h))))
+    };
+    let mut spot = None;
+    'outer: for row in 0..200 {
+        let y = y0 + row as f32 * 20.0;
+        let mut x = x0;
+        while x + w <= x0 + view_w - 40.0 || x == x0 {
+            if free(x, y) {
+                spot = Some((x, y));
+                break 'outer;
+            }
+            x += 20.0;
+        }
     }
+    let (x, y) = spot.unwrap_or((x0, page_bottom(app, page) + 20.0));
     let id = app.project.alloc_id();
     app.project.console.pages[page].widgets.push(Widget { id, caption, x, y, w, h, color: None, hotkey: None, input: None, kind });
     app.vc.selected = Some(id);
@@ -1069,7 +1136,8 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
                 new_widget(app, WidgetKind::Slider { mode: SliderMode::Playback { function: None }, value: 0 });
             }
             if theme::tip(ui.button(t("widget.xypad")), &t("widget.xypad"), &t("widget.xypad_tip")).clicked() {
-                new_widget(app, WidgetKind::XyPad { fixtures: Vec::new(), x: 0.5, y: 0.5 });
+                let fx = fixtures_for(app, &[ChannelKind::Pan, ChannelKind::Tilt]);
+                new_widget(app, WidgetKind::XyPad { fixtures: fx, x: 0.5, y: 0.5, spread: 0.0, spots: Vec::new() });
             }
             if theme::tip(ui.button(t("widget.color")), &t("widget.color"), &t("widget.color_tip")).clicked() {
                 new_widget(app, WidgetKind::ColorPicker { fixtures: Vec::new(), color: [255, 0, 0] });
@@ -1079,6 +1147,15 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
             }
             if theme::tip(ui.button(t("widget.label")), &t("widget.label"), &t("widget.label_tip")).clicked() {
                 new_widget(app, WidgetKind::Label);
+            }
+            if theme::tip(ui.button(t("widget.speed")), &t("widget.speed"), &t("widget.speed_tip")).clicked() {
+                new_widget(app, WidgetKind::SpeedDial);
+            }
+            if theme::tip(ui.button(t("widget.clock")), &t("widget.clock"), &t("widget.clock_tip")).clicked() {
+                new_widget(app, WidgetKind::Clock { mode: ClockMode::Countdown, seconds: 300 });
+            }
+            if theme::tip(ui.button(t("widget.frame")), &t("widget.frame"), &t("widget.frame_tip")).clicked() {
+                new_widget(app, WidgetKind::Frame { solo: false });
             }
             if theme::tip(ui.button(t("widget.preset")), &t("widget.preset"), &t("widget.preset_tip")).clicked() {
                 let fx = fixtures_for(app, &[ChannelKind::Dimmer]);
@@ -1133,10 +1210,12 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
     let page = app.vc.page;
     let running: HashSet<u32> = app.engine.with(|s| s.running().into_iter().filter(|r| !r.releasing).map(|r| r.fid).collect());
     let blackout = app.engine.with(|s| s.blackout);
-    let widgets = app.project.console.pages[page].widgets.clone();
+    let mut widgets = app.project.console.pages[page].widgets.clone();
+    widgets.sort_by_key(|w| !matches!(w.kind, WidgetKind::Frame { .. }));
     let pan = app.vc.pan.get(&page).copied().unwrap_or(Vec2::ZERO);
     egui::Frame::new().fill(theme::BG()).stroke(Stroke::new(1.0_f32, theme::LINE())).show(ui, |ui| {
         let (rect, bg) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+        app.vc.view_w = rect.width();
         let origin = rect.min - pan;
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.set_clip_rect(rect.intersect(ui.clip_rect()));
@@ -1217,6 +1296,40 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
     });
 }
 
+fn fmt_clock(s: f64, tenths: bool) -> String {
+    let s = s.max(0.0);
+    let h = (s / 3600.0).floor() as u64;
+    let m = ((s % 3600.0) / 60.0).floor() as u64;
+    let sec = s % 60.0;
+    let body = if h > 0 { format!("{h}:{m:02}:{:02}", sec.floor() as u64) } else { format!("{m:02}:{:02}", sec.floor() as u64) };
+    if tenths {
+        format!("{body}.{}", ((sec.fract() * 10.0).floor() as u64).min(9))
+    } else {
+        body
+    }
+}
+
+fn frame_paint(p: &egui::Painter, wr: Rect, w: &Widget) {
+    p.rect_filled(wr, theme::R, theme::BG().lerp_to_gamma(theme::CARD(), 0.35));
+    p.rect_stroke(wr, theme::R, Stroke::new(1.0_f32, theme::LINE()), StrokeKind::Inside);
+    let bar = Rect::from_min_size(wr.min, Vec2::new(wr.width(), 22.0));
+    p.rect_filled(
+        bar,
+        CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 },
+        w.color.map(|c| theme::rgb(c).gamma_multiply(0.45)).unwrap_or(theme::CARD()),
+    );
+    p.text(
+        bar.left_center() + Vec2::new(8.0, 0.0),
+        Align2::LEFT_CENTER,
+        w.caption.to_uppercase(),
+        FontId::proportional(11.0),
+        theme::TEXT(),
+    );
+    if let WidgetKind::Frame { solo: true } = w.kind {
+        p.text(bar.right_center() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, "SOLO", FontId::proportional(10.0), theme::ACCENT());
+    }
+}
+
 fn draw_frame(p: &egui::Painter, r: Rect, fill: Color32, stroke: Stroke) {
     p.rect_filled(r, theme::R, fill);
     p.rect_stroke(r, theme::R, stroke, StrokeKind::Inside);
@@ -1230,18 +1343,47 @@ fn color_strip(p: &egui::Painter, r: Rect, c: Option<[u8; 3]>) {
 fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
     let sel = app.vc.selected == Some(w.id);
     let p = ui.painter().clone();
-    draw_frame(&p, wr, theme::CARD(), Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { theme::ACCENT() } else { theme::LINE() }));
-    color_strip(&p, wr, w.color);
-    let galley = p.layout(w.caption.clone(), FontId::proportional(12.5), theme::TEXT(), wr.width() - 10.0);
-    p.galley(wr.center() - galley.size() / 2.0, galley, theme::TEXT());
-    p.text(wr.left_top() + Vec2::new(5.0, 6.0), Align2::LEFT_TOP, t(w.kind.key()).to_uppercase(), FontId::proportional(9.5), theme::DIM());
-    let body = ui.interact(wr, egui::Id::new(("vcw", w.id)), Sense::click_and_drag());
+    let is_frame = matches!(w.kind, WidgetKind::Frame { .. });
+    if is_frame {
+        frame_paint(&p, wr, w);
+        p.rect_stroke(
+            wr,
+            theme::R,
+            Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { theme::ACCENT() } else { theme::LINE() }),
+            StrokeKind::Inside,
+        );
+    } else {
+        draw_frame(&p, wr, theme::CARD(), Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { theme::ACCENT() } else { theme::LINE() }));
+        color_strip(&p, wr, w.color);
+        let galley = p.layout(w.caption.clone(), FontId::proportional(12.5), theme::TEXT(), wr.width() - 10.0);
+        p.galley(wr.center() - galley.size() / 2.0, galley, theme::TEXT());
+        p.text(
+            wr.left_top() + Vec2::new(5.0, 6.0),
+            Align2::LEFT_TOP,
+            t(w.kind.key()).to_uppercase(),
+            FontId::proportional(9.5),
+            theme::DIM(),
+        );
+    }
+    let grab = if is_frame { Rect::from_min_size(wr.min, Vec2::new(wr.width(), 24.0)) } else { wr };
+    let body = ui.interact(grab, egui::Id::new(("vcw", w.id)), Sense::click_and_drag());
     if body.drag_started_by(egui::PointerButton::Primary) || body.clicked() {
         app.vc.selected = Some(w.id);
     }
     if body.drag_started_by(egui::PointerButton::Primary) {
         app.vc.drag_start = Some((w.id, Vec2::new(w.x, w.y), Vec2::new(w.w, w.h)));
         app.vc.drag_accum = Vec2::ZERO;
+        app.vc.frame_children.clear();
+        if is_frame {
+            let fr = Rect::from_min_size(Pos2::new(w.x, w.y), Vec2::new(w.w, w.h));
+            let page = app.vc.page.min(app.project.console.pages.len().saturating_sub(1));
+            for o in &app.project.console.pages[page].widgets {
+                let or = Rect::from_min_size(Pos2::new(o.x, o.y), Vec2::new(o.w, o.h));
+                if o.id != w.id && fr.contains_rect(or) {
+                    app.vc.frame_children.push((o.id, Vec2::new(o.x, o.y)));
+                }
+            }
+        }
     }
     let handle = Rect::from_min_max(wr.right_bottom() - Vec2::new(14.0, 14.0), wr.right_bottom());
     for k in [4.0, 8.0] {
@@ -1273,6 +1415,13 @@ fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
                 if let Some(m) = find_mut(app, w.id) {
                     m.x = np.x;
                     m.y = np.y;
+                }
+                let d = np - pos;
+                for (cid, cpos) in app.vc.frame_children.clone() {
+                    if let Some(m) = find_mut(app, cid) {
+                        m.x = (cpos.x + d.x).max(0.0);
+                        m.y = (cpos.y + d.y).max(0.0);
+                    }
                 }
                 app.touch();
             }
@@ -1381,33 +1530,108 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
             p.galley(Pos2::new(wr.center().x - galley.size().x / 2.0, wr.bottom() - 24.0), galley, theme::DIM());
             hotkey_badge(&p, wr, w, theme::DIM());
         }
-        WidgetKind::XyPad { fixtures, x, y } => {
+        WidgetKind::XyPad { fixtures, x, y, spread, spots } => {
             draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
-            let area = wr.shrink2(Vec2::new(8.0, 8.0)).with_min_y(wr.top() + 24.0);
             p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM());
+            let chips_h = if wr.height() > 150.0 { 24.0 } else { 0.0 };
+            let area = wr.shrink2(Vec2::new(8.0, 8.0)).with_min_y(wr.top() + 24.0).with_max_y(wr.bottom() - 8.0 - chips_h);
             p.rect_filled(area, theme::R, theme::BG());
-            p.line_segment(
-                [Pos2::new(area.center().x, area.top()), Pos2::new(area.center().x, area.bottom())],
-                Stroke::new(1.0_f32, theme::LINE()),
-            );
-            p.line_segment(
-                [Pos2::new(area.left(), area.center().y), Pos2::new(area.right(), area.center().y)],
-                Stroke::new(1.0_f32, theme::LINE()),
-            );
+            for k in 1..4 {
+                let fx = area.left() + area.width() * k as f32 / 4.0;
+                let fy = area.top() + area.height() * k as f32 / 4.0;
+                let col = if k == 2 { theme::LINE() } else { theme::LINE().gamma_multiply(0.4) };
+                p.line_segment([Pos2::new(fx, area.top()), Pos2::new(fx, area.bottom())], Stroke::new(1.0_f32, col));
+                p.line_segment([Pos2::new(area.left(), fy), Pos2::new(area.right(), fy)], Stroke::new(1.0_f32, col));
+            }
             let r = ui.interact(area, egui::Id::new(("vcxy", w.id)), Sense::click_and_drag());
             let (mut nx, mut ny) = (*x, *y);
-            if r.dragged_by(egui::PointerButton::Primary) || r.clicked() {
+            let fine = ui.input(|i| i.modifiers.shift);
+            if r.double_clicked() {
+                release_xy(app, fixtures);
+            } else if r.dragged_by(egui::PointerButton::Primary) && fine {
+                let d = r.drag_delta();
+                nx = (nx + d.x / area.width() * 0.15).clamp(0.0, 1.0);
+                ny = (ny + d.y / area.height() * 0.15).clamp(0.0, 1.0);
+            } else if r.dragged_by(egui::PointerButton::Primary) || r.clicked() {
                 if let Some(pos) = r.interact_pointer_pos() {
                     nx = ((pos.x - area.left()) / area.width()).clamp(0.0, 1.0);
                     ny = ((pos.y - area.top()) / area.height()).clamp(0.0, 1.0);
-                    let fx = fixtures.clone();
-                    apply_xy(app, &fx, nx, ny);
-                    if let Some(m) = find_mut(app, w.id) {
-                        if let WidgetKind::XyPad { x, y, .. } = &mut m.kind {
-                            *x = nx;
-                            *y = ny;
-                        }
+                }
+            }
+            let mut recall = None;
+            let mut store = false;
+            if chips_h > 0.0 {
+                let mut cx = wr.left() + 8.0;
+                let cy = wr.bottom() - 8.0 - chips_h + 3.0;
+                for (i, sp) in spots.iter().enumerate().take(8) {
+                    let cr = Rect::from_min_size(Pos2::new(cx, cy), Vec2::new(22.0, 20.0));
+                    let near = (sp[0] - nx).abs() < 0.004 && (sp[1] - ny).abs() < 0.004;
+                    let cresp = ui.interact(cr, egui::Id::new(("vcxys", w.id, i)), Sense::click());
+                    p.rect_filled(
+                        cr,
+                        theme::R,
+                        if near {
+                            theme::ACCENT_DIM()
+                        } else if cresp.hovered() {
+                            theme::CARD_HI()
+                        } else {
+                            theme::BG()
+                        },
+                    );
+                    p.rect_stroke(
+                        cr,
+                        theme::R,
+                        Stroke::new(1.0_f32, if near { theme::ACCENT() } else { theme::LINE() }),
+                        StrokeKind::Inside,
+                    );
+                    p.text(cr.center(), Align2::CENTER_CENTER, (i + 1).to_string(), FontId::proportional(11.0), theme::TEXT());
+                    if cresp.on_hover_text(t("vc.xy_spot_tip")).clicked() {
+                        recall = Some(*sp);
                     }
+                    cx += 26.0;
+                }
+                if spots.len() < 8 && cx + 22.0 < wr.right() - 8.0 {
+                    let cr = Rect::from_min_size(Pos2::new(cx, cy), Vec2::new(22.0, 20.0));
+                    let cresp = ui.interact(cr, egui::Id::new(("vcxyadd", w.id)), Sense::click());
+                    p.rect_stroke(
+                        cr,
+                        theme::R,
+                        Stroke::new(1.0_f32, if cresp.hovered() { theme::ACCENT() } else { theme::LINE() }),
+                        StrokeKind::Inside,
+                    );
+                    p.text(cr.center(), Align2::CENTER_CENTER, "+", FontId::proportional(13.0), theme::DIM());
+                    if cresp.on_hover_text(t("vc.xy_store_tip")).clicked() {
+                        store = true;
+                    }
+                }
+            }
+            if let Some(sp) = recall {
+                nx = sp[0];
+                ny = sp[1];
+            }
+            if (nx, ny) != (*x, *y) || recall.is_some() || r.clicked() {
+                apply_xy_spread(app, fixtures, nx, ny, *spread);
+                if let Some(m) = find_mut(app, w.id) {
+                    if let WidgetKind::XyPad { x, y, .. } = &mut m.kind {
+                        *x = nx;
+                        *y = ny;
+                    }
+                }
+            }
+            if store {
+                if let Some(m) = find_mut(app, w.id) {
+                    if let WidgetKind::XyPad { spots, .. } = &mut m.kind {
+                        spots.push([nx, ny]);
+                    }
+                }
+                app.touch();
+            }
+            let n = fixtures.len();
+            if spread.abs() > 0.001 && n > 1 {
+                for i in 0..n {
+                    let off = spread * (i as f32 / (n - 1) as f32 - 0.5);
+                    let d = Pos2::new(area.left() + (nx + off).clamp(0.0, 1.0) * area.width(), area.top() + ny * area.height());
+                    p.circle_filled(d, 3.0, theme::ACCENT().gamma_multiply(0.6));
                 }
             }
             let dot = Pos2::new(area.left() + nx * area.width(), area.top() + ny * area.height());
@@ -1419,7 +1643,13 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                 [Pos2::new(area.left(), dot.y), Pos2::new(area.right(), dot.y)],
                 Stroke::new(1.0_f32, theme::ACCENT().gamma_multiply(0.35)),
             );
-            p.rect_filled(Rect::from_center_size(dot, Vec2::splat(9.0)), CornerRadius::same(1), theme::ACCENT());
+            p.rect_filled(Rect::from_center_size(dot, Vec2::splat(11.0)), CornerRadius::same(1), theme::ACCENT());
+            p.rect_stroke(
+                Rect::from_center_size(dot, Vec2::splat(11.0)),
+                CornerRadius::same(1),
+                Stroke::new(1.0_f32, Color32::BLACK),
+                StrokeKind::Inside,
+            );
             p.text(
                 area.right_bottom() - Vec2::new(4.0, 4.0),
                 Align2::RIGHT_BOTTOM,
@@ -1427,7 +1657,154 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                 FontId::proportional(10.0),
                 theme::DIM(),
             );
+            if fixtures.is_empty() {
+                p.text(area.center(), Align2::CENTER_CENTER, t("vc.xy_no_fixtures"), FontId::proportional(11.0), theme::YELLOW);
+            }
+            r.on_hover_text(t("vc.xy_tip"));
         }
+        WidgetKind::SpeedDial => {
+            draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
+            p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM());
+            let (bpm, phase) = app.engine.with(|s| (s.bpm, s.beat_phase()));
+            let btn_h = 26.0;
+            let dial = wr.shrink2(Vec2::new(10.0, 6.0)).with_min_y(wr.top() + 22.0).with_max_y(wr.bottom() - btn_h - 12.0);
+            let rad = (dial.width().min(dial.height()) / 2.0 - 4.0).max(10.0);
+            let c = dial.center();
+            let start = 0.75 * std::f32::consts::PI;
+            let sweep = 1.5 * std::f32::consts::PI;
+            let f = ((bpm - 30.0) / 270.0).clamp(0.0, 1.0);
+            let arc = |a0: f32, a1: f32| -> Vec<Pos2> {
+                (0..=48)
+                    .map(|k| {
+                        let a = a0 + (a1 - a0) * k as f32 / 48.0;
+                        c + Vec2::new(a.cos(), a.sin()) * rad
+                    })
+                    .collect()
+            };
+            p.add(egui::Shape::line(arc(start, start + sweep), Stroke::new(5.0_f32, theme::BG())));
+            p.add(egui::Shape::line(arc(start, start + sweep * f), Stroke::new(5.0_f32, theme::ACCENT())));
+            for k in 0..=9 {
+                let a = start + sweep * k as f32 / 9.0;
+                let d = Vec2::new(a.cos(), a.sin());
+                p.line_segment([c + d * (rad - 12.0), c + d * (rad - 8.0)], Stroke::new(1.0_f32, theme::DIM()));
+            }
+            p.text(
+                c - Vec2::new(0.0, 6.0),
+                Align2::CENTER_CENTER,
+                format!("{bpm:.1}"),
+                FontId::monospace((rad * 0.42).clamp(12.0, 30.0)),
+                theme::STRONG(),
+            );
+            p.text(c + Vec2::new(0.0, rad * 0.32), Align2::CENTER_CENTER, "BPM", FontId::proportional(10.5), theme::DIM());
+            theme::led(&p, c + Vec2::new(0.0, rad * 0.58), phase.fract() < 0.15, theme::ACCENT());
+            let dr = ui.interact(Rect::from_center_size(c, Vec2::splat(rad * 2.0)), egui::Id::new(("vcsd", w.id)), Sense::click_and_drag());
+            let mut nb = bpm;
+            if dr.dragged_by(egui::PointerButton::Primary) {
+                let step = if ui.input(|i| i.modifiers.shift) { 0.05 } else { 0.25 };
+                nb -= dr.drag_delta().y * step;
+            }
+            if dr.hovered() {
+                let sc = ui.input(|i| i.raw_scroll_delta.y);
+                if sc != 0.0 {
+                    nb += if sc > 0.0 { 1.0 } else { -1.0 };
+                }
+            }
+            let row =
+                Rect::from_min_max(Pos2::new(wr.left() + 6.0, wr.bottom() - btn_h - 6.0), Pos2::new(wr.right() - 6.0, wr.bottom() - 6.0));
+            let labels = ["½", "−", "TAP", "+", "×2"];
+            let bw = (row.width() - 4.0 * 3.0) / 5.0;
+            for (i, l) in labels.iter().enumerate() {
+                let br = Rect::from_min_size(Pos2::new(row.left() + i as f32 * (bw + 3.0), row.top()), Vec2::new(bw, btn_h));
+                let resp = ui.interact(br, egui::Id::new(("vcsdb", w.id, i)), Sense::click());
+                p.rect_filled(
+                    br,
+                    theme::R,
+                    if resp.is_pointer_button_down_on() {
+                        theme::ACCENT_DIM()
+                    } else if resp.hovered() {
+                        theme::CARD_HI()
+                    } else {
+                        theme::BG()
+                    },
+                );
+                p.rect_stroke(br, theme::R, Stroke::new(1.0_f32, theme::LINE()), StrokeKind::Inside);
+                p.text(br.center(), Align2::CENTER_CENTER, *l, FontId::proportional(12.0), theme::TEXT());
+                if resp.clicked() {
+                    match i {
+                        0 => nb = bpm / 2.0,
+                        1 => nb = bpm - 1.0,
+                        2 => app.engine.with(|s| s.tap()),
+                        3 => nb = bpm + 1.0,
+                        _ => nb = bpm * 2.0,
+                    }
+                }
+            }
+            if (nb - bpm).abs() > 1e-4 {
+                let nb = nb.clamp(30.0, 300.0);
+                app.engine.with(|s| s.bpm = nb);
+            }
+            dr.on_hover_text(t("vc.speed_tip"));
+        }
+        WidgetKind::Clock { mode, seconds } => {
+            draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
+            p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM());
+            let st = app.vc.clocks.get(&w.id).copied().unwrap_or((false, None, 0.0));
+            let elapsed = st.2 + st.1.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+            let (text, alarm) = match mode {
+                ClockMode::Time => (chrono::Local::now().format("%H:%M:%S").to_string(), false),
+                ClockMode::Stopwatch => (fmt_clock(elapsed, true), false),
+                ClockMode::Countdown => {
+                    let left = *seconds as f64 - elapsed;
+                    (fmt_clock(left.max(0.0).ceil(), false), left <= 0.0 && st.0)
+                }
+            };
+            let flash = alarm && (ui.input(|i| i.time) * 2.0).fract() < 0.5;
+            if flash {
+                p.rect_filled(wr.shrink(1.0), theme::R, theme::RED.gamma_multiply(0.35));
+            }
+            let size = (wr.height() * 0.42).clamp(14.0, 64.0).min(wr.width() / (text.len() as f32 * 0.62));
+            p.text(
+                wr.center() + Vec2::new(0.0, 6.0),
+                Align2::CENTER_CENTER,
+                &text,
+                FontId::monospace(size),
+                if alarm { theme::RED } else { theme::STRONG() },
+            );
+            if *mode != ClockMode::Time {
+                let r = ui.interact(wr, egui::Id::new(("vcclk", w.id)), Sense::click());
+                let rr = Rect::from_min_size(wr.right_top() + Vec2::new(-52.0, 4.0), Vec2::new(46.0, 18.0));
+                let reset = ui.interact(rr, egui::Id::new(("vcclkr", w.id)), Sense::click());
+                p.text(
+                    rr.center(),
+                    Align2::CENTER_CENTER,
+                    t("vc.clock_reset"),
+                    FontId::proportional(10.5),
+                    if reset.hovered() { theme::TEXT() } else { theme::DIM() },
+                );
+                p.text(
+                    wr.left_bottom() + Vec2::new(8.0, -5.0),
+                    Align2::LEFT_BOTTOM,
+                    if st.0 { t("vc.clock_running") } else { t("vc.clock_stopped") },
+                    FontId::proportional(10.0),
+                    if st.0 { theme::GREEN } else { theme::DIM() },
+                );
+                if reset.clicked() {
+                    app.vc.clocks.remove(&w.id);
+                } else if r.clicked() {
+                    let e = app.vc.clocks.entry(w.id).or_insert((false, None, 0.0));
+                    if e.0 {
+                        e.2 += e.1.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+                        e.1 = None;
+                        e.0 = false;
+                    } else {
+                        e.1 = Some(std::time::Instant::now());
+                        e.0 = true;
+                    }
+                }
+                r.on_hover_text(t("vc.clock_tip"));
+            }
+        }
+        WidgetKind::Frame { .. } => frame_paint(&p, wr, w),
         WidgetKind::ColorPicker { fixtures, .. } => {
             draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
             p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM());
@@ -1789,9 +2166,66 @@ fn properties(app: &mut App, ui: &mut egui::Ui) {
                 _ => {}
             }
         }
-        WidgetKind::XyPad { fixtures, .. } => {
+        WidgetKind::XyPad { fixtures, spread, spots, .. } => {
             ui.label(t("vc.fixtures_move"));
             fixture_checklist(ui, app, fixtures, &[ChannelKind::Pan, ChannelKind::Tilt]);
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(t("vc.xy_spread"));
+                ui.add(egui::Slider::new(spread, -1.0..=1.0).fixed_decimals(2));
+                theme::hint(ui, &t("vc.xy_spread_hint"));
+            });
+            ui.add_space(4.0);
+            ui.label(t("vc.xy_spots"));
+            let mut remove = None;
+            for (i, sp) in spots.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{}   {:.0} / {:.0}", i + 1, sp[0] * 255.0, sp[1] * 255.0));
+                    if ui.small_button("×").clicked() {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some(i) = remove {
+                spots.remove(i);
+            }
+            if spots.is_empty() {
+                ui.label(RichText::new(t("vc.xy_spots_hint")).size(12.0).color(theme::DIM()));
+            }
+        }
+        WidgetKind::SpeedDial => {
+            ui.label(RichText::new(t("vc.speed_tip")).size(12.0).color(theme::DIM()));
+        }
+        WidgetKind::Clock { mode, seconds } => {
+            ui.label(t("vc.clock_mode"));
+            egui::ComboBox::from_id_salt("clk_mode")
+                .selected_text(t(match mode {
+                    ClockMode::Time => "vc.clock_time",
+                    ClockMode::Stopwatch => "vc.clock_stopwatch",
+                    ClockMode::Countdown => "vc.clock_countdown",
+                }))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(mode, ClockMode::Time, t("vc.clock_time"));
+                    ui.selectable_value(mode, ClockMode::Stopwatch, t("vc.clock_stopwatch"));
+                    ui.selectable_value(mode, ClockMode::Countdown, t("vc.clock_countdown"));
+                });
+            if *mode == ClockMode::Countdown {
+                ui.horizontal(|ui| {
+                    ui.label(t("vc.clock_length"));
+                    let mut m = *seconds / 60;
+                    let mut s2 = *seconds % 60;
+                    let a = ui.add(egui::DragValue::new(&mut m).range(0..=600).suffix(" min")).changed();
+                    let b = ui.add(egui::DragValue::new(&mut s2).range(0..=59).suffix(" s")).changed();
+                    if a || b {
+                        *seconds = m * 60 + s2;
+                    }
+                });
+            }
+            ui.label(RichText::new(t("vc.clock_tip")).size(12.0).color(theme::DIM()));
+        }
+        WidgetKind::Frame { solo } => {
+            ui.checkbox(solo, t("vc.frame_solo"));
+            ui.label(RichText::new(t("vc.frame_hint")).size(12.0).color(theme::DIM()));
         }
         WidgetKind::ColorPicker { fixtures, .. } => {
             ui.label(t("vc.fixtures_color"));

@@ -23,9 +23,9 @@ Blue underlined words are links. They jump to another chapter or open the tab th
 
 The top row holds the two menus and the work areas.
 
-- **File** has New show, Open, the recently opened shows, Save, Save as, the QLC+ show import, Settings and Quit.
+- **File** has New show, Open, the recently opened shows, Save, Save as, the QLC+ show import, the stage window, Settings and Quit.
 - **Help** opens this handbook and the About window.
-- The tabs **Fixtures**, **Functions**, **Virtual Console**, **Simple Desk**, **Inputs / Outputs**, **Monitor** and **Show** are the work areas. Hover over a tab to see what it is for.
+- The tabs **Fixtures**, **Functions**, **Virtual Console**, **Simple Desk**, **Inputs / Outputs**, **Monitor**, **Show** and **Stage** are the work areas. Hover over a tab to see what it is for.
 
 When a new version is out, a purple bar appears above the menus. **Update now** installs it, **What's new** shows the release notes, the X hides the bar until later (a small orange button at the top right brings it back).
 
@@ -283,7 +283,10 @@ Press **Done** to play again.
 
 - **Button**: toggle a function on and off, flash it while held, blackout, stop all, tap tempo, or next/previous step of a chaser.
 - **Fader**: function intensity (also starts and stops the function), channel level for chosen channels, Grand Master, BPM (60 to 200), or effect speed (0.25× to 4×).
-- **XY pad**: pan and tilt for the chosen moving heads, with 16-bit precision if the fixture has fine channels.
+- **XY pad**: the box with the point, like in QLC+. Click or drag in it and the chosen moving heads follow: left and right is pan, up and down is tilt, with 16-bit precision if the fixture has fine channels. Shift+drag moves finely, a double-click gives the heads back to the show. **Fan** in the settings spreads the heads left and right around the point. The **+** under the pad saves the current position as a numbered button; a click on it moves the heads there again.
+- **Speed dial**: a dial for the global tempo. Drag it up or down or use the mouse wheel (Shift for small steps). The buttons below halve, lower, tap, raise and double the BPM; the light blinks on the beat.
+- **Clock**: time of day, a stopwatch or a countdown, for example for set times. Click it to start or stop, **Reset** sets it back. A finished countdown blinks red.
+- **Frame**: a box with a title that groups widgets. In edit mode, drag it by its title bar and everything that lies completely inside moves along. As a **solo frame**, only one button inside runs at a time: starting one stops the others, like a radio button.
 - **Color picker**: twelve colors and Off for the chosen RGB fixtures.
 - **Cue list**: the steps of a chaser with their times.
 - **Label**: a heading to structure the page.
@@ -392,6 +395,37 @@ The [Show](tab:show) tab plans a whole set in advance, on a timeline like in a v
 - The mouse wheel scrolls through time, **Ctrl+wheel** zooms at the mouse, **Shift+wheel** scrolls the tracks, and the right mouse button drags the view. **Whole show** fits everything on the screen.
 - A playing show works together with the console. Starting something on the console takes over those lights; **STOP ALL** also stops the show.
 
+## Stage
+
+The [Stage](tab:stage) tab shows your lights in 3D, like the visualizers of big lighting programs. Moving heads turn with their pan and tilt, colors and brightness follow the output live, and beams and light pools show where every light points. Your venue or VRChat world can be loaded as a 3D model, and the lights light it up.
+
+![The stage with moving heads, washes and pars](img:stage)
+
+### Loading a 3D model
+
+Press **Load model…** and pick a file:
+
+- **FBX** (binary, version 7 or newer). A VRChat world can be exported from Unity with the FBX Exporter package: select the world objects, right-click, **Export To FBX**.
+- **glTF / GLB**, for example from Blender or from Unity with UniGLTF.
+- **OBJ** with its MTL file for the colors.
+
+The model is read in the background, so the program keeps running while a big world loads. Colors come from the materials; textures are shown as their average color. **Scale** sets the size: if the model shows up a hundred times too big, it was made in centimeters, press **×0.01**. **Turn**, **Shift** and **Room light** place the model and set how bright it is without your lights. **Remove** takes it out again. The model is not copied into the show; keep the file where it is.
+
+### Placing the lights
+
+Every fixture of the show appears in the 3D view. Moving heads hang in a row on a truss, the other lights in front of it, until you place them yourself. Click a light in the list or in the view to change it:
+
+- **Position** in meters and **Rotation** in degrees. In the view, **Shift+drag** moves the selected light over the floor and **Alt+drag** changes its height.
+- **Hanging** turns the light upside down, as on a truss.
+- **Beam angle** is the opening of the light cone. **Pan range** and **Tilt range** must match the fixture (often 540° and 270°), so the heads point the same way as the real ones.
+- **Back to automatic** gives the light its automatic place again, **Arrange automatically** does that for all lights.
+
+In the view, drag with the left mouse button to turn the camera, with the right one to move it, and zoom with the mouse wheel. **Front**, **Top**, **Side** and **Angle** jump to fixed views, a double-click on a light centers it. **Beams**, **Floor and grid** and **Haze** set what is shown and how strongly the beams show in the air.
+
+### Stage window on a second screen
+
+**Own window** in the view, **File > Open stage window** or **Shift+F9** opens the 3D view in its own window. Drag it onto a second screen and keep the program on the main screen; **Full screen** or **F11** fills that screen, **Esc** leaves full screen. Close the window like any other. The window has its own camera, so the tab and the window can show different views.
+
 ## How the output is mixed
 
 For every channel the program works out one value, about 44 times per second:
@@ -416,7 +450,8 @@ For every channel the program works out one value, about 44 times per second:
 - **Ctrl+R**: release all Simple Desk channels
 - **Page Up / Page Down**: previous or next console page, **Ctrl+1 … Ctrl+5**: console page 1 to 5
 - **Ctrl+E**: console edit mode on or off
-- **F2 … F8**: Fixtures, Functions, Virtual Console, Simple Desk, Inputs / Outputs, Monitor, Show
+- **F2 … F9**: Fixtures, Functions, Virtual Console, Simple Desk, Inputs / Outputs, Monitor, Show, Stage
+- **Shift+F9**: open or close the stage window, **F11** in the stage window: full screen
 - On the Show tab: **Space** play and pause, **Home** back to the start, **Left / Right** move the playhead by 1 s (Shift 10 s), **Delete** remove clips, **Ctrl+D** duplicate, **Ctrl+K** cut at the playhead, **Ctrl+C / X / V** copy, cut, paste, **Ctrl+A** select all, **Ctrl+Z / Ctrl+Y** undo and redo, **+ / −** zoom, `\` whole show
 - **F11**: full screen
 
