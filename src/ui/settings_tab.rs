@@ -21,6 +21,7 @@ pub enum Page {
 #[derive(Default)]
 pub struct State {
     pub page: Page,
+    lang_search: String,
     show_info: bool,
     pub midi_ports: Option<Result<Vec<String>, String>>,
 }
@@ -72,15 +73,91 @@ fn general(app: &mut App, ui: &mut egui::Ui) {
     let before = app.settings.clone();
     egui::Grid::new("gen").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
         ui.label(t("settings.language"));
-        let langs = i18n::languages();
+        let langs: Vec<(String, String)> = i18n::languages()
+            .into_iter()
+            .map(|(c, n)| {
+                let n = if crate::rtl::is_rtl(&c) { crate::rtl::display(&n) } else { n };
+                (c, n)
+            })
+            .collect();
         let cur = langs.iter().find(|l| l.0 == app.settings.language).map(|l| l.1.clone()).unwrap_or_else(|| app.settings.language.clone());
-        egui::ComboBox::from_id_salt("lang").selected_text(cur).show_ui(ui, |ui| {
-            for (code, name) in &langs {
-                if ui.selectable_label(app.settings.language == *code, name).clicked() {
-                    app.settings.language = code.clone();
-                    i18n::set_language(code);
-                    app.rev += 1;
+        let popup = ui.make_persistent_id("lang_popup");
+        let btn = ui.add(egui::Button::new(cur).min_size(egui::vec2(220.0, 0.0)));
+        {
+            let c = egui::pos2(btn.rect.right() - 12.0, btn.rect.center().y);
+            let col = ui.visuals().widgets.inactive.fg_stroke.color;
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![egui::pos2(c.x - 4.0, c.y - 2.0), egui::pos2(c.x + 4.0, c.y - 2.0), egui::pos2(c.x, c.y + 3.0)],
+                col,
+                egui::Stroke::NONE,
+            ));
+        }
+        if btn.clicked() {
+            ui.memory_mut(|m| m.toggle_popup(popup));
+            app.st.lang_search.clear();
+        }
+        egui::popup_below_widget(ui, popup, &btn, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+            ui.set_min_width(300.0);
+            let r = ui.add(egui::TextEdit::singleline(&mut app.st.lang_search).hint_text(t("settings.lang_search")).desired_width(280.0));
+            r.request_focus();
+            let q = app.st.lang_search.to_lowercase();
+            let all = i18n::languages();
+            let mut scored: Vec<(u8, &(String, String))> = langs
+                .iter()
+                .filter_map(|l| {
+                    if q.is_empty() {
+                        return Some((0, l));
+                    }
+                    let code = l.0.as_str();
+                    let raw = all.iter().find(|x| x.0 == code).map(|x| x.1.to_lowercase()).unwrap_or_default();
+                    let names = [raw, i18n::english_name(code).to_lowercase(), i18n::german_name(code).to_lowercase()];
+                    let code_l = code.to_lowercase();
+                    if code_l == q || code_l.split('-').next() == Some(q.as_str()) {
+                        Some((0, l))
+                    } else if names.iter().any(|n| n.split(' ').any(|w| w.starts_with(&q))) {
+                        Some((1, l))
+                    } else if names.iter().any(|n| n.contains(&q)) || code_l.contains(&q) {
+                        Some((2, l))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            scored.sort_by_key(|x| x.0);
+            let hits: Vec<&(String, String)> = scored.into_iter().map(|x| x.1).collect();
+            let count = if q.is_empty() { langs.len() } else { hits.len() };
+            ui.label(RichText::new(tf("settings.lang_count", &[("n", count.to_string())])).size(11.0).color(theme::DIM()));
+            ui.add_space(4.0);
+            let mut pick: Option<String> = None;
+            egui::ScrollArea::vertical().max_height(420.0).min_scrolled_height(420.0).show(ui, |ui| {
+                for (code, name) in &hits {
+                    let en = i18n::english_name(code);
+                    ui.horizontal(|ui| {
+                        let r = ui.selectable_label(app.settings.language == *code, name.as_str());
+                        if !en.is_empty() {
+                            ui.label(RichText::new(en).size(11.0).color(theme::DIM()));
+                        }
+                        if r.clicked() {
+                            pick = Some(code.clone());
+                        }
+                    });
                 }
+                if hits.is_empty() {
+                    ui.label(RichText::new(t("settings.lang_none")).color(theme::DIM()));
+                }
+            });
+            if ui.input(|i| i.key_pressed(egui::Key::Enter)) && !q.is_empty() {
+                pick = hits.first().map(|h| h.0.clone());
+            }
+            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                ui.memory_mut(|m| m.close_popup());
+            }
+            if let Some(code) = pick {
+                app.settings.language = code.clone();
+                i18n::set_language(&code);
+                theme::setup_fonts(ui.ctx(), &code);
+                app.rev += 1;
+                ui.memory_mut(|m| m.close_popup());
             }
         });
         ui.end_row();
@@ -482,6 +559,8 @@ fn updates(app: &mut App, ui: &mut egui::Ui) {
 }
 
 const THIRD_PARTY: &[(&str, &str)] = &[
+    ("Noto Sans CJK (SIL Open Font License 1.1)", "https://github.com/notofonts/noto-cjk"),
+    ("Noto Sans, Arabic, Hebrew, Thai, Georgian, Armenian, Ethiopic (SIL Open Font License 1.1)", "https://github.com/notofonts"),
     ("egui / eframe", "https://github.com/emilk/egui"),
     ("serde", "https://serde.rs"),
     ("roxmltree", "https://github.com/RazrFalcon/roxmltree"),
@@ -494,6 +573,14 @@ const THIRD_PARTY: &[(&str, &str)] = &[
     ("image", "https://github.com/image-rs/image"),
     ("dirs", "https://github.com/dirs-dev/dirs-rs"),
     ("open", "https://github.com/Byron/open-rs"),
+    ("midir", "https://github.com/Boddlnagg/midir"),
+    ("glam", "https://github.com/bitshifter/glam-rs"),
+    ("gltf", "https://github.com/gltf-rs/gltf"),
+    ("tobj", "https://github.com/Twinklebear/tobj"),
+    ("miniz_oxide", "https://github.com/Frommi/miniz_oxide"),
+    ("chrono", "https://github.com/chronotope/chrono"),
+    ("unicode-bidi", "https://github.com/servo/unicode-bidi"),
+    ("arabic_reshaper", "https://github.com/YouSafe/arabic_reshaper"),
 ];
 
 const LICENSE: &str = include_str!("../../LICENSE");

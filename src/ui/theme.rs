@@ -404,3 +404,39 @@ pub fn menu_row(ui: &mut egui::Ui, text: &str, width: f32) -> egui::Response {
     );
     r
 }
+
+static CJK: &[u8] = include_bytes!("../../assets/fonts/NotoSansCJK-Regular.ttc");
+
+pub fn setup_fonts(ctx: &egui::Context, lang: &str) {
+    let index = match lang {
+        "ko" => 1,
+        "zh" | "zh-CN" => 2,
+        "zh-TW" => 3,
+        _ => 0,
+    };
+    let mut fonts = egui::FontDefinitions::default();
+    let mut data = egui::FontData::from_static(CJK);
+    data.index = index;
+    fonts.font_data.insert("cjk".into(), std::sync::Arc::new(data));
+    let extra: [(&str, &'static [u8]); 7] = [
+        ("latinext", include_bytes!("../../assets/fonts/NotoSans-LatinExt.ttf")),
+        ("arabic", include_bytes!("../../assets/fonts/NotoSansArabic-Regular.ttf")),
+        ("hebrew", include_bytes!("../../assets/fonts/NotoSansHebrew-Regular.ttf")),
+        ("thai", include_bytes!("../../assets/fonts/NotoSansThai-Regular.ttf")),
+        ("georgian", include_bytes!("../../assets/fonts/NotoSansGeorgian-Regular.ttf")),
+        ("armenian", include_bytes!("../../assets/fonts/NotoSansArmenian-Regular.ttf")),
+        ("ethiopic", include_bytes!("../../assets/fonts/NotoSansEthiopic-Regular.ttf")),
+    ];
+    for (name, bytes) in extra {
+        fonts.font_data.insert(name.into(), std::sync::Arc::new(egui::FontData::from_static(bytes)));
+    }
+    for fam in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        if let Some(list) = fonts.families.get_mut(&fam) {
+            for (name, _) in extra {
+                list.push(name.into());
+            }
+            list.push("cjk".into());
+        }
+    }
+    ctx.set_fonts(fonts);
+}

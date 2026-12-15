@@ -146,6 +146,7 @@ impl App {
         crate::i18n::set_language(&settings.language);
         theme::set_mode(settings.theme.index());
         theme::apply(&cc.egui_ctx, settings.ui_scale);
+        theme::setup_fonts(&cc.egui_ctx, &settings.language);
         let logo = image::load_from_memory(include_bytes!("../../assets/logo-128.png")).ok().map(|img| {
             let img = img.to_rgba8();
             let size = [img.width() as usize, img.height() as usize];

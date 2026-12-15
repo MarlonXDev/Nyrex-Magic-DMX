@@ -46,7 +46,7 @@ By default the program looks for a new version on every start and quietly every 
 - **Live tools.** Simple desk with all 512 faders of a universe, a frame and channel icons for every fixture, typed values in 0–255 or percent and a jump to any channel, a monitor with fixture categories, tap tempo, Grand Master, blackout and stop all.
 - **QLC+ import.** Workspaces (`.qxw`) with universes, fixtures, scenes, chasers, sequences, EFX, RGB matrices, collections and the virtual console. A report shows what was converted and what was skipped.
 - **Errors and conflicts.** One page lists problems that can stop a show from working, such as overlapping fixtures, universes without output or double hotkeys. One click opens a filled-in GitHub issue. If the program ever closes unexpectedly, the next start shows a crash report without any personal data, ready to post.
-- **Your look and language.** Light, Dark and Midnight designs. English, with German built in. More languages and a translated handbook can be added as files.
+- **Your look and language.** Light, Dark and Midnight designs. 63 languages built in, among them English, German, French, Spanish, Portuguese, Italian, Russian, Ukrainian, Polish, Turkish, Greek, Japanese, Chinese, Korean, Arabic, Persian, Urdu and Hebrew, with a search field in the language list. More languages can be added as files.
 
 <p align="center">
   <img src="docs/screenshot-stage.png" alt="The 3D stage with moving heads, washes and pars and their beams" width="100%">

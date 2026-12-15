@@ -38,6 +38,13 @@ fn builtin() -> Vec<Language> {
             v.push(Language { code, name, strings: Arc::new(map), handbook: Some(hb.to_string()) });
         }
     }
+    let mut extra: Vec<Language> = crate::lang_files::EXTRA
+        .iter()
+        .filter_map(|text| parse(text))
+        .map(|(code, name, map)| Language { code, name, strings: Arc::new(map), handbook: None })
+        .collect();
+    extra.sort_by_key(|l| l.name.to_lowercase());
+    v.extend(extra);
     v
 }
 
@@ -80,6 +87,144 @@ pub fn languages() -> Vec<(String, String)> {
     state().read().map(|s| s.langs.iter().map(|l| (l.code.clone(), l.name.clone())).collect()).unwrap_or_default()
 }
 
+pub fn english_name(code: &str) -> &'static str {
+    match code {
+        "en" => "English",
+        "de" => "German",
+        "fr" => "French",
+        "es" => "Spanish",
+        "pt-BR" => "Portuguese Brazil",
+        "pt-PT" => "Portuguese Portugal",
+        "it" => "Italian",
+        "nl" => "Dutch",
+        "pl" => "Polish",
+        "cs" => "Czech",
+        "sk" => "Slovak",
+        "sl" => "Slovenian",
+        "hr" => "Croatian",
+        "bs" => "Bosnian",
+        "sr" => "Serbian",
+        "mk" => "Macedonian",
+        "bg" => "Bulgarian",
+        "ru" => "Russian",
+        "uk" => "Ukrainian",
+        "be" => "Belarusian",
+        "kk" => "Kazakh",
+        "mn" => "Mongolian",
+        "hu" => "Hungarian",
+        "ro" => "Romanian",
+        "el" => "Greek",
+        "sv" => "Swedish",
+        "da" => "Danish",
+        "nb" => "Norwegian",
+        "fi" => "Finnish",
+        "is" => "Icelandic",
+        "et" => "Estonian",
+        "lv" => "Latvian",
+        "lt" => "Lithuanian",
+        "tr" => "Turkish",
+        "az" => "Azerbaijani",
+        "uz" => "Uzbek",
+        "id" => "Indonesian",
+        "ms" => "Malay",
+        "vi" => "Vietnamese",
+        "fil" => "Filipino Tagalog",
+        "sw" => "Swahili",
+        "ca" => "Catalan",
+        "gl" => "Galician",
+        "eu" => "Basque",
+        "cy" => "Welsh",
+        "ga" => "Irish",
+        "mt" => "Maltese",
+        "sq" => "Albanian",
+        "af" => "Afrikaans",
+        "zu" => "Zulu",
+        "ha" => "Hausa",
+        "ja" => "Japanese",
+        "zh-CN" => "Chinese Simplified",
+        "zh-TW" => "Chinese Traditional",
+        "ko" => "Korean",
+        "ar" => "Arabic",
+        "fa" => "Persian Farsi",
+        "ur" => "Urdu",
+        "he" => "Hebrew",
+        "th" => "Thai",
+        "ka" => "Georgian",
+        "hy" => "Armenian",
+        "am" => "Amharic",
+        _ => "",
+    }
+}
+
+pub fn german_name(code: &str) -> &'static str {
+    match code {
+        "en" => "Englisch",
+        "de" => "Deutsch",
+        "fr" => "Französisch",
+        "es" => "Spanisch",
+        "pt-BR" => "Portugiesisch Brasilien",
+        "pt-PT" => "Portugiesisch Portugal",
+        "it" => "Italienisch",
+        "nl" => "Niederländisch Holländisch",
+        "pl" => "Polnisch",
+        "cs" => "Tschechisch",
+        "sk" => "Slowakisch",
+        "sl" => "Slowenisch",
+        "hr" => "Kroatisch",
+        "bs" => "Bosnisch",
+        "sr" => "Serbisch",
+        "mk" => "Mazedonisch",
+        "bg" => "Bulgarisch",
+        "ru" => "Russisch",
+        "uk" => "Ukrainisch",
+        "be" => "Belarussisch Weißrussisch",
+        "kk" => "Kasachisch",
+        "mn" => "Mongolisch",
+        "hu" => "Ungarisch",
+        "ro" => "Rumänisch",
+        "el" => "Griechisch",
+        "sv" => "Schwedisch",
+        "da" => "Dänisch",
+        "nb" => "Norwegisch",
+        "fi" => "Finnisch",
+        "is" => "Isländisch",
+        "et" => "Estnisch",
+        "lv" => "Lettisch",
+        "lt" => "Litauisch",
+        "tr" => "Türkisch",
+        "az" => "Aserbaidschanisch",
+        "uz" => "Usbekisch",
+        "id" => "Indonesisch",
+        "ms" => "Malaiisch",
+        "vi" => "Vietnamesisch",
+        "fil" => "Philippinisch Tagalog",
+        "sw" => "Suaheli Swahili",
+        "ca" => "Katalanisch",
+        "gl" => "Galicisch",
+        "eu" => "Baskisch",
+        "cy" => "Walisisch",
+        "ga" => "Irisch",
+        "mt" => "Maltesisch",
+        "sq" => "Albanisch",
+        "af" => "Afrikaans",
+        "zu" => "Zulu",
+        "ha" => "Hausa",
+        "ja" => "Japanisch",
+        "zh-CN" => "Chinesisch vereinfacht",
+        "zh-TW" => "Chinesisch traditionell",
+        "ko" => "Koreanisch",
+        "ar" => "Arabisch",
+        "fa" => "Persisch Farsi",
+        "ur" => "Urdu",
+        "he" => "Hebräisch",
+        "th" => "Thailändisch",
+        "ka" => "Georgisch",
+        "hy" => "Armenisch",
+        "am" => "Amharisch",
+        _ => "",
+    }
+}
+
 pub fn set_language(code: &str) {
     if let Ok(mut s) = state().write() {
         if let Some(i) = s.langs.iter().position(|l| l.code == code) {
@@ -88,23 +233,38 @@ pub fn set_language(code: &str) {
     }
 }
 
-pub fn t(key: &str) -> String {
-    let Ok(s) = state().read() else { return key.to_string() };
-    if let Some(v) = s.langs[s.current].strings.get(key) {
-        return v.clone();
+fn raw(key: &str) -> (String, bool) {
+    let Ok(s) = state().read() else { return (key.to_string(), false) };
+    let lang = &s.langs[s.current];
+    let rtl = crate::rtl::is_rtl(&lang.code);
+    if let Some(v) = lang.strings.get(key) {
+        return (v.clone(), rtl);
     }
     if let Some(v) = s.langs[0].strings.get(key) {
-        return v.clone();
+        return (v.clone(), false);
     }
-    key.to_string()
+    (key.to_string(), false)
+}
+
+pub fn t(key: &str) -> String {
+    let (v, rtl) = raw(key);
+    if rtl && !v.contains('{') {
+        crate::rtl::display(&v)
+    } else {
+        v
+    }
 }
 
 pub fn tf(key: &str, args: &[(&str, String)]) -> String {
-    let mut s = t(key);
+    let (mut s, rtl) = raw(key);
     for (k, v) in args {
         s = s.replace(&format!("{{{k}}}"), v);
     }
-    s
+    if rtl {
+        crate::rtl::display(&s)
+    } else {
+        s
+    }
 }
 
 pub fn handbook() -> String {
@@ -133,6 +293,29 @@ mod tests {
             serde_json::from_str::<std::collections::HashMap<String, String>>(super::DE).unwrap().into_keys().collect();
         let missing: Vec<_> = en.symmetric_difference(&de).collect();
         assert!(missing.is_empty(), "keys differ: {missing:?}");
+    }
+
+    #[test]
+    fn all_languages_complete() {
+        let ph = |s: &str| {
+            let mut v: Vec<String> =
+                s.match_indices('{').filter_map(|(i, _)| s[i..].find('}').map(|j| s[i..i + j + 1].to_string())).collect();
+            v.sort();
+            v
+        };
+        let en: std::collections::HashMap<String, String> = serde_json::from_str(super::EN).unwrap();
+        for text in crate::lang_files::EXTRA.iter().chain([super::DE].iter()) {
+            let l: std::collections::HashMap<String, String> = serde_json::from_str(text).unwrap();
+            let code = l["_code"].clone();
+            for (k, v) in &en {
+                if k.starts_with('_') {
+                    continue;
+                }
+                let t = l.get(k).unwrap_or_else(|| panic!("{code}: missing {k}"));
+                assert!(!t.trim().is_empty(), "{code}: empty {k}");
+                assert_eq!(ph(v), ph(t), "{code}: placeholders in {k}");
+            }
+        }
     }
 
     #[test]

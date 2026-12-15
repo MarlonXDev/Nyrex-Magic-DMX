@@ -535,7 +535,11 @@ When an update is installed the program closes, the setup runs, and the program 
 
 ## Languages
 
-English is the default. German is built in; switch in Settings > General. To add a language, press **Create language template**, save the file as `xx.json` (for example `fr.json`) in the same folder, set `_code` and `_name`, translate the texts and restart. A `handbook.xx.md` next to it translates this handbook.
+English is the default. The program has 63 languages built in, from French, Spanish, Portuguese, Russian and Polish to Turkish, Greek, Japanese, Chinese, Korean, Arabic, Persian, Urdu and Hebrew. Switch in Settings > General; the change takes effect at once. Click the language field and type to search: the list filters by the language's own name, its English or German name and its code (for example "japanese", "日本語" or "ja"). Enter picks the first hit, Esc closes the list. The handbook and the update log are in English and German; in the other languages they are shown in English.
+
+Arabic, Persian, Urdu and Hebrew are written from right to left. Their letters are joined and ordered correctly, but the text stays aligned to the left. Scripts that need complex letter shaping, such as Hindi, Bengali or Tamil, are not available yet, because the interface cannot draw them correctly.
+
+To add or improve a language, press **Create language template**, save the file as `xx.json` (for example `fr.json`) in the same folder, set `_code` and `_name`, translate the texts and restart. A `handbook.xx.md` next to it translates this handbook.
 
 ## Files and folders
 

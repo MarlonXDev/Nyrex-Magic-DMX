@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0] - 2026-12-15
+- Neu: 61 weitere Sprachen, insgesamt 63: europäische Sprachen von Französisch, Spanisch und Portugiesisch bis Polnisch, Ukrainisch, Griechisch und Isländisch, dazu Türkisch, Kasachisch, Usbekisch, Aserbaidschanisch, Mongolisch, Japanisch, Chinesisch (vereinfacht und traditionell), Koreanisch, Vietnamesisch, Indonesisch, Malaiisch, Filipino, Thai, Georgisch, Armenisch, Amharisch, Suaheli, Hausa, Zulu, Afrikaans, Arabisch, Persisch, Urdu und Hebräisch
+- Neu: Suche in der Sprachliste nach eigenem Namen, englischem oder deutschem Namen oder Sprachcode; Enter nimmt den ersten Treffer
+- Neu: Schriften für Japanisch, Chinesisch, Koreanisch, Arabisch, Hebräisch, Thai, Georgisch, Armenisch und äthiopische Schrift sind eingebaut
+- Neu: Arabisch, Persisch, Urdu und Hebräisch werden von rechts nach links mit verbundenen Buchstaben angezeigt
+- Änderung: Die Sprachliste zeigt neben jeder Sprache den englischen Namen
+
 ## [0.5.1] - 2026-12-15
 - Neu: Geschützte Bühnen-Dateien (.nmdxstage): ein Modell wird verschlüsselt nur als Form und Farben gespeichert, wahlweise mit Passwort, damit die Bühne ohne FBX weitergegeben werden kann
 - Neu: Knöpfe Test-Licht und Auf Mitte für die gewählte Lampe im Tab Bühne

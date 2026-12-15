@@ -536,7 +536,11 @@ Wird ein Update installiert, schließt sich das Programm, das Setup läuft und d
 
 ## Sprachen
 
-Englisch ist Standard. Deutsch ist eingebaut; umschalten unter Einstellungen > Allgemein. Für eine weitere Sprache **Sprachvorlage erstellen** drücken, die Datei im selben Ordner als `xx.json` speichern (zum Beispiel `fr.json`), `_code` und `_name` setzen, die Texte übersetzen und neu starten. Eine `handbook.xx.md` daneben übersetzt dieses Handbuch.
+Englisch ist Standard. Das Programm hat 63 Sprachen eingebaut, von Französisch, Spanisch, Portugiesisch, Russisch und Polnisch bis Türkisch, Griechisch, Japanisch, Chinesisch, Koreanisch, Arabisch, Persisch, Urdu und Hebräisch. Umschalten unter Einstellungen > Allgemein; die Änderung gilt sofort. Ein Klick auf das Sprachfeld öffnet die Liste mit Suchfeld: Sie filtert nach dem eigenen Namen der Sprache, dem englischen oder deutschen Namen und dem Code (zum Beispiel „japanisch", „日本語" oder „ja"). Enter nimmt den ersten Treffer, Esc schließt die Liste. Handbuch und Update-Log gibt es auf Englisch und Deutsch; in den anderen Sprachen werden sie auf Englisch gezeigt.
+
+Arabisch, Persisch, Urdu und Hebräisch werden von rechts nach links geschrieben. Ihre Buchstaben werden richtig verbunden und angeordnet, der Text bleibt aber links ausgerichtet. Schriften, die aufwendiges Zusammensetzen der Buchstaben brauchen, wie Hindi, Bengali oder Tamil, gibt es noch nicht, weil die Oberfläche sie nicht richtig zeichnen kann.
+
+Für eine weitere oder bessere Sprache **Sprachvorlage erstellen** drücken, die Datei im selben Ordner als `xx.json` speichern (zum Beispiel `fr.json`), `_code` und `_name` setzen, die Texte übersetzen und neu starten. Eine `handbook.xx.md` daneben übersetzt dieses Handbuch.
 
 ## Dateien und Ordner
 

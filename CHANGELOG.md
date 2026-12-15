@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0] - 2026-12-15
+- New: 61 more languages, 63 in total: European languages from French, Spanish and Portuguese to Polish, Ukrainian, Greek and Icelandic, plus Turkish, Kazakh, Uzbek, Azerbaijani, Mongolian, Japanese, Chinese (Simplified and Traditional), Korean, Vietnamese, Indonesian, Malay, Filipino, Thai, Georgian, Armenian, Amharic, Swahili, Hausa, Zulu, Afrikaans, Arabic, Persian, Urdu and Hebrew
+- New: Search in the language list by native name, English or German name or language code; Enter picks the first hit
+- New: Fonts for Japanese, Chinese, Korean, Arabic, Hebrew, Thai, Georgian, Armenian and Ethiopic script are built in
+- New: Arabic, Persian, Urdu and Hebrew text is shown right to left with joined letters
+- Changed: The language list shows the English name next to every language
+
 ## [0.5.1] - 2026-12-15
 - New: Protected stage files (.nmdxstage): a model is saved as encrypted shape and colors only, optionally with a password, so the stage can be shared without the FBX
 - New: Test light and Center buttons for the selected light on the Stage tab
