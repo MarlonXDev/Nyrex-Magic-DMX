@@ -36,7 +36,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     egui::SidePanel::left("fn_list")
         .resizable(true)
         .default_width(290.0)
-        .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(4)))
+        .frame(egui::Frame::new().fill(theme::PANEL()).inner_margin(egui::Margin::same(4)))
         .show_inside(ui, |ui| {
             ui.add(egui::TextEdit::singleline(&mut app.fns.filter).hint_text(t("common.search")).desired_width(f32::INFINITY));
             ui.add_space(4.0);
@@ -56,6 +56,42 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     }
                 }
             });
+            ui.add_space(4.0);
+            let r = ui.add_sized([278.0, 24.0], egui::Button::new(t("fn.templates")));
+            let r = theme::tip(r, &t("fn.templates"), &t("fn.templates_tip"));
+            let pid = ui.make_persistent_id("fx_templates");
+            if r.clicked() {
+                ui.memory_mut(|m| m.toggle_popup(pid));
+            }
+            let mut pick: Option<usize> = None;
+            egui::popup::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                ui.set_min_width(560.0);
+                ui.columns(3, |cols| {
+                    for (col, (g, key)) in [
+                        (EffectGroup::Movement, "fx.group_move"),
+                        (EffectGroup::Color, "fx.group_color"),
+                        (EffectGroup::Intensity, "fx.group_intensity"),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let ui = &mut cols[col];
+                        ui.label(RichText::new(t(key).to_uppercase()).size(10.5).color(theme::DIM()).strong());
+                        ui.add_space(2.0);
+                        for (i, tp) in crate::templates::TEMPLATES.iter().enumerate().filter(|(_, tp)| tp.kind.group() == g) {
+                            if theme::menu_row(ui, &t(tp.key), 0.0).on_hover_text(t(&format!("{}.desc", tp.kind.key()))).clicked() {
+                                pick = Some(i);
+                            }
+                        }
+                    }
+                });
+            });
+            if let Some(i) = pick {
+                let tp = &crate::templates::TEMPLATES[i];
+                let id = crate::templates::add_effect(&mut app.project, tp, t(tp.key));
+                app.fns.selected = Some(id);
+                app.touch();
+            }
             ui.add_space(6.0);
             egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
                 let filter = app.fns.filter.to_lowercase();
@@ -77,9 +113,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.0), Sense::click());
                         let p = ui.painter().clone();
                         if sel {
-                            p.rect_filled(rect, CornerRadius::ZERO, theme::ACCENT_DIM);
+                            p.rect_filled(rect, CornerRadius::ZERO, theme::ACCENT_DIM());
                         } else if r.hovered() {
-                            p.rect_filled(rect, CornerRadius::ZERO, theme::CARD);
+                            p.rect_filled(rect, CornerRadius::ZERO, theme::CARD());
                         }
                         theme::led(&p, rect.left_center() + Vec2::new(10.0, 0.0), on, theme::GREEN);
                         p.text(
@@ -87,14 +123,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             Align2::LEFT_CENTER,
                             ft.icon(),
                             FontId::monospace(10.5),
-                            theme::DIM,
+                            theme::DIM(),
                         );
                         p.text(
                             rect.left_center() + Vec2::new(46.0, 0.0),
                             Align2::LEFT_CENTER,
                             &name,
                             FontId::proportional(13.0),
-                            if sel { Color32::WHITE } else { theme::TEXT },
+                            if sel { theme::STRONG() } else { theme::TEXT() },
                         );
                         let go = Rect::from_min_size(rect.right_top() + Vec2::new(-30.0, 2.0), Vec2::new(26.0, 20.0));
                         let gr = ui.interact(go, egui::Id::new(("fgo", id)), Sense::click());
@@ -102,7 +138,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             p.rect_stroke(
                                 go,
                                 theme::R,
-                                Stroke::new(1.0_f32, if gr.hovered() { theme::TEXT } else { theme::LINE }),
+                                Stroke::new(1.0_f32, if gr.hovered() { theme::TEXT() } else { theme::LINE() }),
                                 egui::StrokeKind::Inside,
                             );
                             p.text(
@@ -110,7 +146,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                                 Align2::CENTER_CENTER,
                                 if on { "■" } else { "▶" },
                                 FontId::proportional(11.0),
-                                if on { theme::GREEN } else { theme::TEXT },
+                                if on { theme::GREEN } else { theme::TEXT() },
                             );
                         }
                         if gr.on_hover_text(t("fn.run_hint")).clicked() {
@@ -148,7 +184,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.heading(t("fn.delete_title"));
             ui.label(crate::i18n::tf("fn.delete_text", &[("name", name)]));
             ui.horizontal(|ui| {
-                if ui.add(egui::Button::new(RichText::new(t("common.delete")).color(Color32::WHITE)).fill(theme::RED)).clicked() {
+                if ui.add(egui::Button::new(RichText::new(t("common.delete")).color(theme::STRONG())).fill(theme::RED)).clicked() {
                     delete_function(app, id);
                     close = true;
                 }
@@ -194,9 +230,9 @@ fn delete_function(app: &mut App, id: u32) {
 fn editor(app: &mut App, ui: &mut egui::Ui, mut f: Function, running: bool) {
     let before = f.clone();
     ui.horizontal(|ui| {
-        theme::tag(ui, f.ftype().icon(), theme::DIM);
+        theme::tag(ui, f.ftype().icon(), theme::DIM());
         ui.add(egui::TextEdit::singleline(&mut f.name).font(egui::TextStyle::Heading).desired_width(320.0));
-        ui.label(RichText::new(format!("{}  #{}", t(f.ftype().key()), f.id)).color(theme::DIM));
+        ui.label(RichText::new(format!("{}  #{}", t(f.ftype().key()), f.id)).color(theme::DIM()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.add(egui::Button::new(RichText::new(t("common.delete")).color(theme::RED))).clicked() {
                 app.fns.confirm_delete = Some(f.id);
@@ -211,8 +247,8 @@ fn editor(app: &mut App, ui: &mut egui::Ui, mut f: Function, running: bool) {
                 app.touch();
             }
             let txt = if running { t("fn.stop") } else { t("fn.test") };
-            let b = egui::Button::new(RichText::new(txt).strong().color(if running { Color32::BLACK } else { theme::TEXT }))
-                .fill(if running { theme::GREEN } else { theme::CARD_HI })
+            let b = egui::Button::new(RichText::new(txt).strong().color(if running { Color32::BLACK } else { theme::TEXT() }))
+                .fill(if running { theme::GREEN } else { theme::CARD_HI() })
                 .min_size(Vec2::new(80.0, 22.0));
             if ui.add(b).on_hover_text(t("fn.test_hint")).clicked() {
                 let id = f.id;
@@ -394,17 +430,17 @@ fn chaser_editor(app: &mut App, ui: &mut egui::Ui, steps: &mut Vec<ChaserStep>, 
     let mut remove = None;
     let mut swap = None;
     egui::Grid::new("steps").striped(true).num_columns(6).spacing([10.0, 4.0]).show(ui, |ui| {
-        ui.label(RichText::new("#").color(theme::DIM));
-        ui.label(RichText::new(t("chaser.scene")).color(theme::DIM));
-        ui.label(RichText::new(t("chaser.fade")).color(theme::DIM));
-        ui.label(RichText::new(t("chaser.hold")).color(theme::DIM));
-        ui.label(RichText::new(t("chaser.note")).color(theme::DIM));
+        ui.label(RichText::new("#").color(theme::DIM()));
+        ui.label(RichText::new(t("chaser.scene")).color(theme::DIM()));
+        ui.label(RichText::new(t("chaser.fade")).color(theme::DIM()));
+        ui.label(RichText::new(t("chaser.hold")).color(theme::DIM()));
+        ui.label(RichText::new(t("chaser.note")).color(theme::DIM()));
         ui.label("");
         ui.end_row();
         let n = steps.len();
         for (i, s) in steps.iter_mut().enumerate() {
             let active = cur == Some(i);
-            ui.label(RichText::new(format!("{}", i + 1)).color(if active { theme::ACCENT } else { theme::TEXT }).strong());
+            ui.label(RichText::new(format!("{}", i + 1)).color(if active { theme::ACCENT() } else { theme::TEXT() }).strong());
             let name = scenes.iter().find(|x| x.0 == s.function).map(|x| x.1.clone()).unwrap_or_else(|| t("common.missing"));
             egui::ComboBox::from_id_salt(("st", i)).width(200.0).selected_text(name).show_ui(ui, |ui| {
                 for (id, n) in &scenes {
@@ -463,13 +499,13 @@ fn chaser_editor(app: &mut App, ui: &mut egui::Ui, steps: &mut Vec<ChaserStep>, 
 fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
     ui.horizontal(|ui| {
         ui.label(t("fx.type"));
-        egui::ComboBox::from_id_salt("fxkind").width(220.0).selected_text(t(e.kind.key())).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("fxkind").width(220.0).height(560.0).selected_text(t(e.kind.key())).show_ui(ui, |ui| {
             for (g, key) in [
                 (EffectGroup::Intensity, "fx.group_intensity"),
                 (EffectGroup::Color, "fx.group_color"),
                 (EffectGroup::Movement, "fx.group_move"),
             ] {
-                ui.label(RichText::new(t(key)).color(theme::DIM).small());
+                ui.label(RichText::new(t(key)).color(theme::DIM()).small());
                 for k in EffectKind::ALL.into_iter().filter(|k| k.group() == g) {
                     if ui.selectable_label(e.kind == k, t(k.key())).clicked() && e.kind != k {
                         let old_group = e.kind.group();
@@ -529,7 +565,7 @@ fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
                 ui.label(if e.kind.group() == EffectGroup::Intensity { t("fx.color_rgb") } else { t("fx.color_a") });
                 egui::color_picker::color_edit_button_srgb(ui, &mut e.color_a);
                 ui.end_row();
-                if matches!(e.kind, EffectKind::ColorFade | EffectKind::ColorChase) {
+                if matches!(e.kind, EffectKind::ColorFade | EffectKind::ColorChase | EffectKind::Alternate | EffectKind::ColorSparkle) {
                     ui.label(t("fx.color_b"));
                     egui::color_picker::color_edit_button_srgb(ui, &mut e.color_b);
                     ui.end_row();
@@ -566,7 +602,7 @@ fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
         let n = e.fixtures.len();
         for (i, id) in e.fixtures.iter().enumerate() {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("{}.", i + 1)).color(theme::DIM));
+                ui.label(RichText::new(format!("{}.", i + 1)).color(theme::DIM()));
                 ui.label(app.project.fixture(*id).map(|f| f.name.clone()).unwrap_or_else(|| t("common.missing")));
                 if i > 0 && theme::arrow_button(ui, true).clicked() {
                     swap = Some((i, i - 1));
@@ -612,12 +648,12 @@ fn preview(ui: &mut egui::Ui, app: &App, e: &EffectParams) {
     let h = if e.kind.group() == EffectGroup::Movement { 180.0 } else { 70.0 };
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(760.0), h), Sense::hover());
     let p = ui.painter_at(rect);
-    p.rect_filled(rect, theme::R, theme::BG);
-    p.rect_stroke(rect, theme::R, Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Inside);
-    p.text(rect.left_top() + Vec2::new(8.0, 6.0), Align2::LEFT_TOP, t("fx.preview"), FontId::proportional(10.5), theme::DIM);
+    p.rect_filled(rect, theme::R, theme::BG());
+    p.rect_stroke(rect, theme::R, Stroke::new(1.0_f32, theme::LINE()), egui::StrokeKind::Inside);
+    p.text(rect.left_top() + Vec2::new(8.0, 6.0), Align2::LEFT_TOP, t("fx.preview"), FontId::proportional(10.5), theme::DIM());
     if e.kind.group() == EffectGroup::Movement {
         let area = Rect::from_center_size(rect.center(), Vec2::splat(h - 20.0));
-        p.rect_stroke(area, theme::R, Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Inside);
+        p.rect_stroke(area, theme::R, Stroke::new(1.0_f32, theme::LINE()), egui::StrokeKind::Inside);
         for i in 0..n {
             let mut trail = Vec::new();
             for k in 0..40 {
@@ -625,11 +661,11 @@ fn preview(ui: &mut egui::Ui, app: &App, e: &EffectParams) {
                 trail
                     .push(Pos2::new(area.left() + s.pan.unwrap_or(0.5) * area.width(), area.top() + s.tilt.unwrap_or(0.5) * area.height()));
             }
-            p.add(egui::Shape::line(trail.clone(), Stroke::new(1.0_f32, theme::ACCENT.gamma_multiply(0.3))));
+            p.add(egui::Shape::line(trail.clone(), Stroke::new(1.0_f32, theme::ACCENT().gamma_multiply(0.3))));
             p.rect_filled(
                 Rect::from_center_size(trail[0], Vec2::splat(8.0)),
                 CornerRadius::same(1),
-                theme::ACCENT.lerp_to_gamma(theme::BLUE, i as f32 / n as f32),
+                theme::ACCENT().lerp_to_gamma(theme::BLUE, i as f32 / n as f32),
             );
         }
     } else {
@@ -645,7 +681,7 @@ fn preview(ui: &mut egui::Ui, app: &App, e: &EffectParams) {
             let center = Pos2::new(x0 + i as f32 * (size + gap), rect.center().y + 6.0);
             let cell = Rect::from_center_size(center, Vec2::splat(size));
             p.rect_filled(cell, theme::R, c);
-            p.rect_stroke(cell, theme::R, Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Outside);
+            p.rect_stroke(cell, theme::R, Stroke::new(1.0_f32, theme::LINE()), egui::StrokeKind::Outside);
         }
     }
     ui.ctx().request_repaint();

@@ -1,6 +1,6 @@
 [package]
 name = "nyrex-magic-dmx"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 authors = ["NyrexFur (MarlonXDev)"]
 description = "Desktop DMX lighting control with Art-Net, sACN, OSC, virtual console and QLC+ import"
@@ -27,6 +27,7 @@ rfd = "0.15"
 dirs = "5"
 open = "5"
 image = { version = "0.25", default-features = false, features = ["png"] }
+midir = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Security", "Win32_UI_WindowsAndMessaging"] }

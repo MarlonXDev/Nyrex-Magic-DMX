@@ -29,6 +29,10 @@ pub fn lang_dirs() -> Vec<PathBuf> {
     v
 }
 
+pub fn open_request_path() -> PathBuf {
+    data_dir().join("open-request.txt")
+}
+
 pub fn recovery_path() -> PathBuf {
     data_dir().join("recovery.nmdx")
 }
@@ -77,6 +81,32 @@ impl UpdateCheck {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum ThemeMode {
+    Light,
+    #[default]
+    Dark,
+    Midnight,
+}
+
+impl ThemeMode {
+    pub const ALL: [ThemeMode; 3] = [ThemeMode::Light, ThemeMode::Dark, ThemeMode::Midnight];
+    pub fn key(self) -> &'static str {
+        match self {
+            ThemeMode::Light => "theme.light",
+            ThemeMode::Dark => "theme.dark",
+            ThemeMode::Midnight => "theme.midnight",
+        }
+    }
+    pub fn index(self) -> u8 {
+        match self {
+            ThemeMode::Light => 0,
+            ThemeMode::Dark => 1,
+            ThemeMode::Midnight => 2,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub enum UpdateAction {
     #[default]
     Ask,
@@ -89,7 +119,7 @@ impl UpdateAction {
     pub fn key(self) -> &'static str {
         match self {
             UpdateAction::Ask => "updates.action_ask",
-            UpdateAction::Badge => "updates.action_badge",
+            UpdateAction::Badge => "updates.action_bar",
             UpdateAction::OnClose => "updates.action_close",
         }
     }
@@ -114,6 +144,13 @@ pub struct Settings {
     pub load_qlc_fixtures: bool,
     pub confirm_delete: bool,
     pub skipped_version: Option<String>,
+    pub favorite_fixtures: Vec<String>,
+    pub show_addresses: bool,
+    pub check_while_running: bool,
+    pub midi_inputs: Vec<String>,
+    pub midi_feedback: bool,
+    pub seen_preset_help: bool,
+    pub theme: ThemeMode,
 }
 
 impl Default for Settings {
@@ -135,6 +172,13 @@ impl Default for Settings {
             load_qlc_fixtures: true,
             confirm_delete: true,
             skipped_version: None,
+            favorite_fixtures: Vec::new(),
+            show_addresses: false,
+            check_while_running: true,
+            midi_inputs: Vec::new(),
+            midi_feedback: true,
+            seen_preset_help: false,
+            theme: ThemeMode::Dark,
         }
     }
 }

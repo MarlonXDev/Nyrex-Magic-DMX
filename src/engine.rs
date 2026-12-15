@@ -319,6 +319,18 @@ impl Shared {
         self.runs.iter().map(|r| RunInfo { fid: r.fid, releasing: matches!(r.state, RunState::Releasing { .. }) }).collect()
     }
 
+    pub fn stop_last(&mut self) {
+        let last = self
+            .runs
+            .iter()
+            .filter(|r| r.parent.is_none() && !matches!(r.state, RunState::Releasing { .. }))
+            .max_by_key(|r| r.order)
+            .map(|r| r.fid);
+        if let Some(f) = last {
+            self.stop(f);
+        }
+    }
+
     pub fn current_step(&self, fid: u32) -> Option<usize> {
         self.runs.iter().find(|r| r.fid == fid && r.state == RunState::On).map(|r| r.step)
     }

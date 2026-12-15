@@ -5,7 +5,7 @@ use crate::i18n::{self, t, tf};
 use crate::model::*;
 use crate::settings;
 use crate::update::{self, REPO, VERSION};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Page {
@@ -13,28 +13,33 @@ pub enum Page {
     General,
     Updates,
     Hotkeys,
+    Controllers,
     Diagnostics,
+    About,
 }
 
 #[derive(Default)]
 pub struct State {
     pub page: Page,
     show_info: bool,
+    pub midi_ports: Option<Result<Vec<String>, String>>,
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let full = ui.max_rect();
     let nav = egui::Rect::from_min_size(full.min, egui::vec2(210.0, full.height()));
     let body = egui::Rect::from_min_max(egui::pos2(nav.right() + 1.0, full.top()), full.max);
-    ui.painter().rect_filled(nav, egui::CornerRadius { sw: 3, ..Default::default() }, theme::BG.lerp_to_gamma(theme::PANEL, 0.5));
-    ui.painter().line_segment([nav.right_top(), nav.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE));
+    ui.painter().rect_filled(nav, egui::CornerRadius { sw: 3, ..Default::default() }, theme::BG().lerp_to_gamma(theme::PANEL(), 0.5));
+    ui.painter().line_segment([nav.right_top(), nav.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE()));
     ui.scope_builder(egui::UiBuilder::new().max_rect(nav.shrink2(egui::vec2(0.0, 8.0))), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (p, key) in [
             (Page::General, "settings.general"),
             (Page::Updates, "settings.updates"),
             (Page::Hotkeys, "settings.hotkeys"),
+            (Page::Controllers, "settings.controllers"),
             (Page::Diagnostics, "settings.diagnostics"),
+            (Page::About, "settings.about"),
         ] {
             let mut txt = t(key);
             if p == Page::Diagnostics {
@@ -55,6 +60,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             Page::Hotkeys => hotkeys(app, ui),
             Page::Diagnostics => diagnostics(app, ui),
             Page::Updates => updates(app, ui),
+            Page::Controllers => super::controllers::show(app, ui),
+            Page::About => about_page(app, ui),
         });
     });
 }
@@ -74,6 +81,13 @@ fn general(app: &mut App, ui: &mut egui::Ui) {
                     i18n::set_language(code);
                     app.rev += 1;
                 }
+            }
+        });
+        ui.end_row();
+        ui.label(t("settings.theme")).on_hover_text(t("settings.theme_hint"));
+        ui.horizontal(|ui| {
+            for m in settings::ThemeMode::ALL {
+                ui.selectable_value(&mut app.settings.theme, m, t(m.key()));
             }
         });
         ui.end_row();
@@ -156,7 +170,7 @@ fn hotkeys(app: &mut App, ui: &mut egui::Ui) {
     egui::Grid::new("ghk").num_columns(3).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
         for i in 0..n {
             let mut action = app.project.hotkeys[i].action;
-            egui::ComboBox::from_id_salt(("ga", i)).width(220.0).selected_text(t(action.key())).show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt(("ga", i)).width(300.0).selected_text(t(action.key())).show_ui(ui, |ui| {
                 for a in GlobalAction::ALL {
                     ui.selectable_value(&mut action, a, t(a.key()));
                 }
@@ -169,14 +183,14 @@ fn hotkeys(app: &mut App, ui: &mut egui::Ui) {
             let txt = if capturing { t("vc.press_key") } else { app.project.hotkeys[i].hotkey.label() };
             if ui
                 .add(
-                    egui::Button::new(RichText::new(txt).color(if capturing { theme::ACCENT } else { theme::TEXT }))
+                    egui::Button::new(RichText::new(txt).color(if capturing { theme::ACCENT() } else { theme::TEXT() }))
                         .min_size(egui::vec2(140.0, 26.0)),
                 )
                 .clicked()
             {
                 app.capture_hotkey = Some(HotkeyTarget::Global(i));
             }
-            if ui.small_button("✖").clicked() {
+            if theme::close_x(ui, ("ghk_rm", i)).on_hover_text(t("common.delete")).clicked() {
                 remove = Some(i);
             }
             ui.end_row();
@@ -186,14 +200,32 @@ fn hotkeys(app: &mut App, ui: &mut egui::Ui) {
         app.project.hotkeys.remove(i);
         app.touch();
     }
-    if ui.button(t("hotkeys.add")).clicked() {
-        app.project
-            .hotkeys
-            .push(GlobalHotkey { action: GlobalAction::Blackout, hotkey: Hotkey { key: "F1".into(), ..Default::default() } });
-        let i = app.project.hotkeys.len() - 1;
-        app.capture_hotkey = Some(HotkeyTarget::Global(i));
-        app.touch();
-    }
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        if ui.button(t("hotkeys.add")).clicked() {
+            app.project
+                .hotkeys
+                .push(GlobalHotkey { action: GlobalAction::Blackout, hotkey: Hotkey { key: "F12".into(), ..Default::default() } });
+            let i = app.project.hotkeys.len() - 1;
+            app.capture_hotkey = Some(HotkeyTarget::Global(i));
+            app.touch();
+        }
+        if theme::tip(ui.button(t("hotkeys.add_defaults")), &t("hotkeys.add_defaults"), &t("hotkeys.add_defaults_tip")).clicked() {
+            let mut used: Vec<Hotkey> = app.project.hotkeys.iter().map(|g| g.hotkey.clone()).collect();
+            used.extend(app.project.console.pages.iter().flat_map(|p| p.widgets.iter().filter_map(|w| w.hotkey.clone())));
+            let mut n = 0;
+            for d in default_hotkeys() {
+                if app.project.hotkeys.iter().any(|g| g.action == d.action) || used.contains(&d.hotkey) {
+                    continue;
+                }
+                used.push(d.hotkey.clone());
+                app.project.hotkeys.push(d);
+                n += 1;
+            }
+            app.message = Some((t("hotkeys.add_defaults"), tf("hotkeys.added", &[("n", n.to_string())])));
+            app.touch();
+        }
+    });
     ui.add_space(12.0);
     theme::section(ui, &t("hotkeys.widgets"));
     let mut any = false;
@@ -202,9 +234,9 @@ fn hotkeys(app: &mut App, ui: &mut egui::Ui) {
             for w in &p.widgets {
                 if let Some(h) = &w.hotkey {
                     any = true;
-                    ui.label(RichText::new(h.label()).strong().color(theme::ACCENT));
+                    ui.label(RichText::new(h.label()).strong().color(theme::ACCENT()));
                     ui.label(&w.caption);
-                    ui.label(RichText::new(&p.name).color(theme::DIM));
+                    ui.label(RichText::new(&p.name).color(theme::DIM()));
                     ui.end_row();
                 }
             }
@@ -327,11 +359,11 @@ fn diagnostics(app: &mut App, ui: &mut egui::Ui) {
             let col = match e.level {
                 Level::Error => theme::RED,
                 Level::Warning => theme::YELLOW,
-                Level::Info => theme::DIM,
+                Level::Info => theme::DIM(),
             };
-            ui.label(RichText::new(diag::format_time(e.time)).small().color(theme::DIM));
+            ui.label(RichText::new(diag::format_time(e.time)).small().color(theme::DIM()));
             ui.label(RichText::new(t(&format!("level.{:?}", e.level).to_lowercase())).small().color(col));
-            ui.label(RichText::new(t(e.category.key())).small().color(theme::DIM));
+            ui.label(RichText::new(t(e.category.key())).small().color(theme::DIM()));
             let msg = if e.count > 1 { format!("{}  (×{})", e.message, e.count) } else { e.message.clone() };
             ui.add(egui::Label::new(RichText::new(msg).small()).wrap());
             ui.end_row();
@@ -344,25 +376,25 @@ fn updates(app: &mut App, ui: &mut egui::Ui) {
     ui.add_space(8.0);
     let state = app.updater.get();
     let (txt, col) = match &state {
-        update::State::Idle => (t("updates.idle"), theme::DIM),
-        update::State::Checking => (t("updates.checking"), theme::DIM),
+        update::State::Idle => (t("updates.idle"), theme::DIM()),
+        update::State::Checking => (t("updates.checking"), theme::DIM()),
         update::State::UpToDate => (t("updates.uptodate"), theme::GREEN),
-        update::State::Available(r) => (tf("updates.available", &[("v", r.version.clone())]), theme::ACCENT),
-        update::State::Downloading { .. } => (t("update.downloading"), theme::ACCENT),
-        update::State::Ready { .. } => (t("updates.ready"), theme::ACCENT),
-        update::State::Installing => (t("update.installing"), theme::ACCENT),
+        update::State::Available(r) => (tf("updates.available", &[("v", r.version.clone())]), theme::ACCENT()),
+        update::State::Downloading { .. } => (t("update.downloading"), theme::ACCENT()),
+        update::State::Ready { .. } => (t("updates.ready"), theme::ACCENT()),
+        update::State::Installing => (t("update.installing"), theme::ACCENT()),
         update::State::Failed(e) => (format!("{}: {e}", t("updates.failed")), theme::RED),
     };
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
         egui::Grid::new("upd_state").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-            ui.label(RichText::new(t("updates.installed")).color(theme::DIM));
+            ui.label(RichText::new(t("updates.installed")).color(theme::DIM()));
             ui.label(RichText::new(format!("v{VERSION}")).monospace());
             ui.end_row();
-            ui.label(RichText::new(t("updates.status")).color(theme::DIM));
+            ui.label(RichText::new(t("updates.status")).color(theme::DIM()));
             ui.label(RichText::new(txt).color(col));
             ui.end_row();
-            ui.label(RichText::new(t("updates.last_check")).color(theme::DIM));
+            ui.label(RichText::new(t("updates.last_check")).color(theme::DIM()));
             let last = app.settings.last_update_check;
             ui.label(
                 RichText::new(if last == 0 {
@@ -401,6 +433,13 @@ fn updates(app: &mut App, ui: &mut egui::Ui) {
             }
         });
         ui.end_row();
+        ui.label(t("updates.while_running"));
+        ui.add_enabled(
+            app.settings.update_check != settings::UpdateCheck::Never,
+            egui::Checkbox::new(&mut app.settings.check_while_running, t("updates.while_running_hint")),
+        )
+        .on_hover_text(t("updates.while_running_tip"));
+        ui.end_row();
         ui.label(t("updates.found"));
         ui.vertical(|ui| {
             egui::ComboBox::from_id_salt("upd_action").width(260.0).selected_text(t(app.settings.update_action.key())).show_ui(ui, |ui| {
@@ -431,20 +470,106 @@ fn updates(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-pub fn about(app: &mut App, ui: &mut egui::Ui) {
-    ui.add_space(20.0);
-    ui.vertical_centered(|ui| {
+const THIRD_PARTY: &[(&str, &str)] = &[
+    ("egui / eframe", "https://github.com/emilk/egui"),
+    ("serde", "https://serde.rs"),
+    ("roxmltree", "https://github.com/RazrFalcon/roxmltree"),
+    ("ureq + rustls", "https://github.com/algesten/ureq"),
+    ("midir", "https://github.com/Boddlnagg/midir"),
+    ("sha2", "https://github.com/RustCrypto/hashes"),
+    ("socket2", "https://github.com/rust-lang/socket2"),
+    ("if-addrs", "https://github.com/messense/if-addrs"),
+    ("rfd", "https://github.com/PolyMeilex/rfd"),
+    ("image", "https://github.com/image-rs/image"),
+    ("dirs", "https://github.com/dirs-dev/dirs-rs"),
+    ("open", "https://github.com/Byron/open-rs"),
+];
+
+const LICENSE: &str = include_str!("../../LICENSE");
+
+fn about_head(app: &App, ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
         if let Some(l) = &app.logo {
-            ui.add(egui::Image::new(l).fit_to_exact_size(egui::vec2(80.0, 80.0)));
+            ui.add(egui::Image::new(l).fit_to_exact_size(egui::vec2(64.0, 64.0)));
         }
         ui.add_space(8.0);
-        ui.label(RichText::new("Nyrex Magic DMX").size(22.0).strong().color(Color32::WHITE));
-        ui.label(RichText::new(format!("v{VERSION}")).monospace().color(theme::DIM));
+        ui.vertical(|ui| {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Nyrex Magic DMX").size(22.0).strong().color(theme::STRONG()));
+            ui.label(RichText::new(format!("{}  v{VERSION}", t("about.version"))).monospace().color(theme::DIM()));
+            ui.label(RichText::new(t("about.by")).color(theme::TEXT()));
+        });
+    });
+    ui.add_space(8.0);
+    ui.add(egui::Label::new(RichText::new(t("about.text")).color(theme::TEXT())).wrap());
+    ui.add_space(8.0);
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(t("about.github")).clicked() {
+            let _ = open::that(format!("https://github.com/{REPO}"));
+        }
+        if ui.button(t("about.releases")).clicked() {
+            let _ = open::that(format!("https://github.com/{REPO}/releases"));
+        }
+        if ui.button(t("about.report")).clicked() {
+            let _ = open::that(format!("https://github.com/{REPO}/issues/new"));
+        }
+    });
+}
+
+fn about_page(app: &mut App, ui: &mut egui::Ui) {
+    ui.heading(t("settings.about"));
+    ui.add_space(10.0);
+    about_head(app, ui);
+    ui.add_space(14.0);
+    theme::section(ui, &t("about.made_by"));
+    egui::Grid::new("about_info").num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+        ui.label(RichText::new(t("about.author")).color(theme::DIM()));
+        ui.label("NyrexFur (MarlonXDev)");
+        ui.end_row();
+        ui.label(RichText::new(t("about.source")).color(theme::DIM()));
+        ui.hyperlink_to(format!("github.com/{REPO}"), format!("https://github.com/{REPO}"));
+        ui.end_row();
+        ui.label(RichText::new(t("about.license")).color(theme::DIM()));
+        ui.label("MIT License · Copyright (c) 2026 NyrexFur (MarlonXDev)");
+        ui.end_row();
+        ui.label(RichText::new(t("about.system")).color(theme::DIM()));
+        ui.label(RichText::new(format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)).monospace());
+        ui.end_row();
+    });
+    ui.add_space(6.0);
+    theme::note(ui, &t("about.license_text"));
+    ui.add_space(8.0);
+    egui::CollapsingHeader::new(t("about.full_license")).id_salt("lic").show(ui, |ui| {
+        egui::Frame::new().fill(theme::BG()).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(RichText::new(LICENSE).monospace().size(11.5).color(theme::TEXT())).wrap());
+        });
+    });
+    ui.add_space(14.0);
+    theme::section(ui, &t("about.third_party"));
+    ui.add(egui::Label::new(RichText::new(t("about.third_party_text")).color(theme::DIM()).size(12.0)).wrap());
+    ui.add_space(4.0);
+    egui::Grid::new("tp").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
+        for (name, url) in THIRD_PARTY {
+            ui.label(*name);
+            ui.hyperlink_to(RichText::new(url.trim_start_matches("https://")).size(12.0), *url);
+            ui.end_row();
+        }
+    });
+    ui.add_space(8.0);
+    theme::note(ui, &t("about.thanks"));
+    theme::note(ui, &t("about.trademark"));
+}
+
+pub fn about(app: &mut App, ui: &mut egui::Ui) {
+    egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
+        about_head(app, ui);
+        ui.add_space(12.0);
+        ui.label(RichText::new("MIT License · Copyright (c) 2026 NyrexFur (MarlonXDev)").size(12.0).color(theme::DIM()));
         ui.add_space(6.0);
-        ui.label(t("about.by"));
-        ui.add_space(10.0);
-        ui.hyperlink_to("github.com/MarlonXDev/Nyrex-Magic-DMX", format!("https://github.com/{REPO}"));
-        ui.add_space(6.0);
-        ui.label(RichText::new(t("about.license_text")).color(theme::DIM).size(12.0));
+        if ui.link(t("about.more")).clicked() {
+            app.st.page = Page::About;
+            app.overlay = Some(super::Overlay::Settings);
+        }
     });
 }

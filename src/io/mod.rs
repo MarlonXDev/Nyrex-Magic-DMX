@@ -17,12 +17,8 @@ pub struct NetIf {
 }
 
 impl NetIf {
-    pub fn label(&self) -> String {
-        if self.ip.is_loopback() {
-            format!("{}  (loopback, this PC)", self.ip)
-        } else {
-            format!("{}  ({})", self.ip, self.name)
-        }
+    pub fn is_broadcast_of(&self, target: &str) -> bool {
+        target.trim() == self.broadcast.to_string()
     }
 }
 

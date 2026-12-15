@@ -23,6 +23,7 @@ struct AddDialog {
     address: u16,
     name: String,
     gap: u16,
+    open: std::collections::HashSet<String>,
 }
 
 pub fn import_qxf(app: &mut App) {
@@ -63,24 +64,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 address: 1,
                 name: String::new(),
                 gap: 0,
+                open: Default::default(),
             });
         }
         let count = app.library.qlc_count();
         ui.menu_button(t("fixtures.library"), |ui| {
             ui.set_min_width(300.0);
-            if ui
-                .add(egui::Button::new(t("fixtures.import_file")).frame(false).min_size(egui::vec2(290.0, 24.0)))
-                .on_hover_text(t("fixtures.import_file_tip"))
-                .clicked()
-            {
+            if theme::menu_row(ui, &t("fixtures.import_file"), 0.0).on_hover_text(t("fixtures.import_file_tip")).clicked() {
                 ui.close_menu();
                 import_qxf(app);
             }
-            if ui
-                .add(egui::Button::new(t("fixtures.rescan")).frame(false).min_size(egui::vec2(290.0, 24.0)))
-                .on_hover_text(t("fixtures.rescan_hint"))
-                .clicked()
-            {
+            if theme::menu_row(ui, &t("fixtures.rescan"), 0.0).on_hover_text(t("fixtures.rescan_hint")).clicked() {
                 ui.close_menu();
                 if let Ok(mut s) = app.library.qlc.lock() {
                     *s = None;
@@ -92,15 +86,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 Some(n) => tf("fixtures.qlc_found", &[("n", n.to_string())]),
                 None => t("fixtures.qlc_scanning"),
             };
-            ui.label(RichText::new(line).size(11.5).color(theme::DIM));
-            ui.label(RichText::new(tf("fixtures.own_count", &[("n", app.library.user.len().to_string())])).size(11.5).color(theme::DIM));
+            ui.label(RichText::new(line).size(11.5).color(theme::DIM()));
+            ui.label(RichText::new(tf("fixtures.own_count", &[("n", app.library.user.len().to_string())])).size(11.5).color(theme::DIM()));
         })
         .response
         .on_hover_text(t("fixtures.library_tip"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let n = app.project.fixtures.len();
             let ch: usize = app.project.fixtures.iter().map(|f| f.channels.len()).sum();
-            ui.label(RichText::new(tf("fixtures.summary", &[("n", n.to_string()), ("c", ch.to_string())])).color(theme::DIM));
+            ui.label(RichText::new(tf("fixtures.summary", &[("n", n.to_string()), ("c", ch.to_string())])).color(theme::DIM()));
         });
     });
     ui.add_space(6.0);
@@ -108,7 +102,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         egui::SidePanel::right("fx_edit")
             .resizable(true)
             .default_width(390.0)
-            .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(8)))
+            .frame(egui::Frame::new().fill(theme::PANEL()).inner_margin(egui::Margin::same(8)))
             .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| editor(app, ui));
             });
@@ -175,7 +169,7 @@ fn table(app: &mut App, ui: &mut egui::Ui) {
                 "fixtures.col_channels",
             ] {
                 h.col(|ui| {
-                    ui.label(RichText::new(t(key).to_uppercase()).size(10.5).strong().color(theme::DIM));
+                    ui.label(RichText::new(t(key).to_uppercase()).size(10.5).strong().color(theme::DIM()));
                 });
             }
         })
@@ -239,7 +233,7 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
         let max = 513 - f.channels.len() as u16;
         ui.horizontal(|ui| {
             ui.add(egui::DragValue::new(&mut f.address).range(1..=max.max(1)));
-            ui.label(RichText::new(format!("– {}", f.address + f.channels.len() as u16 - 1)).color(theme::DIM));
+            ui.label(RichText::new(format!("– {}", f.address + f.channels.len() as u16 - 1)).color(theme::DIM()));
         });
         ui.end_row();
         ui.label(t("fixtures.col_type"));
@@ -249,7 +243,7 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         let on = app.fx.highlight == Some(id);
         if ui
-            .add(egui::Button::new(t("fixtures.highlight")).fill(if on { theme::ACCENT_DIM } else { theme::CARD_HI }))
+            .add(egui::Button::new(t("fixtures.highlight")).fill(if on { theme::ACCENT_DIM() } else { theme::CARD_HI() }))
             .on_hover_text(t("fixtures.highlight_hint"))
             .clicked()
         {
@@ -265,12 +259,12 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.separator();
     ui.horizontal(|ui| {
-        ui.label(RichText::new(t("fixtures.channels").to_uppercase()).size(10.5).color(theme::DIM).strong());
+        ui.label(RichText::new(t("fixtures.channels").to_uppercase()).size(10.5).color(theme::DIM()).strong());
         theme::hint(ui, &t("fixtures.channels_hint"));
     });
     egui::Grid::new("fx_ch").num_columns(3).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
         for (i, c) in f.channels.iter_mut().enumerate() {
-            ui.label(RichText::new(format!("{}", f.address as usize + i)).color(theme::DIM));
+            ui.label(RichText::new(format!("{}", f.address as usize + i)).color(theme::DIM()));
             ui.add_sized([150.0, 20.0], egui::TextEdit::singleline(&mut c.name));
             egui::ComboBox::from_id_salt(("kind", i)).width(110.0).selected_text(t(c.kind.key())).show_ui(ui, |ui| {
                 for k in ChannelKind::ALL {
@@ -340,20 +334,20 @@ fn address_map(app: &App, ui: &mut egui::Ui) {
     theme::section(ui, &t("fixtures.map"));
     for (ui_idx, u) in app.project.universes.iter().enumerate() {
         ui.horizontal(|ui| {
-            ui.add_sized([110.0, 14.0], egui::Label::new(RichText::new(&u.name).size(11.0).color(theme::DIM)).truncate());
+            ui.add_sized([110.0, 14.0], egui::Label::new(RichText::new(&u.name).size(11.0).color(theme::DIM())).truncate());
             let w = ui.available_width().max(200.0);
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 14.0), Sense::hover());
             let p = ui.painter_at(rect);
-            p.rect_filled(rect, theme::R, theme::BG);
+            p.rect_filled(rect, theme::R, theme::BG());
             let cw = rect.width() / 512.0;
             for (k, f) in app.project.fixtures.iter().filter(|f| f.universe == ui_idx).enumerate() {
                 let x0 = rect.left() + (f.address as f32 - 1.0) * cw;
                 let x1 = rect.left() + f.end_address().min(512) as f32 * cw;
-                let col = if k % 2 == 0 { Color32::from_rgb(120, 120, 128) } else { Color32::from_rgb(88, 88, 96) };
+                let col = if k % 2 == 0 { theme::n(120, 120, 128) } else { theme::n(88, 88, 96) };
                 let r = Rect::from_min_max(Pos2::new(x0, rect.top() + 1.0), Pos2::new(x1.max(x0 + 1.5), rect.bottom() - 1.0));
-                p.rect_filled(r, CornerRadius::ZERO, if app.fx.selected == Some(f.id) { theme::ACCENT } else { col });
+                p.rect_filled(r, CornerRadius::ZERO, if app.fx.selected == Some(f.id) { theme::ACCENT() } else { col });
             }
-            p.rect_stroke(rect, theme::R, Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Inside);
+            p.rect_stroke(rect, theme::R, Stroke::new(1.0_f32, theme::LINE()), egui::StrokeKind::Inside);
             if let Some(pos) = resp.hover_pos() {
                 let addr = (((pos.x - rect.left()) / cw) as u16 + 1).min(512);
                 let who = app.project.fixtures.iter().find(|f| f.universe == ui_idx && (f.address..=f.end_address()).contains(&addr));
@@ -363,47 +357,144 @@ fn address_map(app: &App, ui: &mut egui::Ui) {
     }
 }
 
+fn fav_key(e: &Entry) -> String {
+    format!("{}/{}", e.manufacturer.trim(), e.model.trim())
+}
+
 fn add_dialog(app: &mut App, ctx: &egui::Context) {
     let Some(mut d) = app.fx.add.take() else { return };
     let mut close = false;
     let mut add = false;
+    let screen = ctx.screen_rect().size();
+    let width = 1080.0f32.min(screen.x - 80.0).max(760.0);
+    let list_h = (screen.y - 250.0).clamp(300.0, 620.0);
+    let mut toggle_fav: Option<String> = None;
     egui::Modal::new(egui::Id::new("add_fixture")).show(ctx, |ui| {
-        ui.set_width(760.0);
+        ui.set_width(width);
         ui.heading(t("fixtures.add_title"));
-        ui.add_space(4.0);
+        ui.add_space(6.0);
         ui.columns(2, |cols| {
             let ui = &mut cols[0];
             ui.add(egui::TextEdit::singleline(&mut d.search).hint_text(t("fixtures.search_hint")).desired_width(f32::INFINITY));
-            let q = d.search.to_lowercase();
-            let entries = app.library.entries();
-            egui::ScrollArea::vertical().id_salt("lib").max_height(380.0).auto_shrink([false; 2]).show(ui, |ui| {
-                let mut shown = 0;
-                let mut last_m = String::new();
-                for e in entries.iter().filter(|e| q.is_empty() || format!("{} {}", e.manufacturer, e.model).to_lowercase().contains(&q)) {
-                    if shown > 400 {
-                        ui.label(RichText::new(t("fixtures.refine")).color(theme::DIM));
-                        break;
-                    }
-                    shown += 1;
-                    if e.manufacturer != last_m {
-                        last_m = e.manufacturer.clone();
-                        ui.label(RichText::new(&e.manufacturer).small().strong().color(theme::DIM));
-                    }
-                    let tag = match e.source {
-                        Source::Builtin(_) => "",
-                        Source::User(_) => "  ★",
-                        Source::Qlc(_) => "  QLC+",
-                    };
-                    let sel = d.entry.as_ref() == Some(e);
-                    if ui.selectable_label(sel, format!("   {}{}", e.model, tag)).clicked() {
-                        d.entry = Some(e.clone());
-                        d.def = app.library.get(e);
-                        d.mode = 0;
-                        d.name = e.model.clone();
-                        let n = d.def.as_ref().and_then(|df| df.modes.first()).map(|m| m.channels.len() as u16).unwrap_or(1);
-                        d.address = app.project.next_free_address(d.universe, n).unwrap_or(1);
-                    }
-                }
+            ui.add_space(4.0);
+            let q = d.search.trim().to_lowercase();
+            let favs: std::collections::HashSet<String> = app.settings.favorite_fixtures.iter().cloned().collect();
+            let mut seen = std::collections::HashSet::new();
+            let entries: Vec<Entry> = app
+                .library
+                .entries()
+                .into_iter()
+                .filter(|e| seen.insert(format!("{}/{}", e.manufacturer.trim().to_lowercase(), e.model.trim().to_lowercase())))
+                .filter(|e| q.is_empty() || format!("{} {}", e.manufacturer, e.model).to_lowercase().contains(&q))
+                .collect();
+            let mut groups: std::collections::BTreeMap<(u8, String), Vec<Entry>> = Default::default();
+            for e in &entries {
+                let m = e.manufacturer.trim();
+                let order = if m.eq_ignore_ascii_case("generic") {
+                    0
+                } else if m.eq_ignore_ascii_case("vrsl") {
+                    1
+                } else {
+                    2
+                };
+                groups.entry((order, m.to_lowercase())).or_default().push(e.clone());
+            }
+            let fav_list: Vec<Entry> = entries.iter().filter(|e| favs.contains(&fav_key(e))).cloned().collect();
+            let searching = !q.is_empty();
+            egui::Frame::new().fill(theme::BG()).stroke(Stroke::new(1.0_f32, theme::LINE())).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("lib").max_height(list_h).min_scrolled_height(list_h).auto_shrink([false; 2]).show(
+                    ui,
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let mut shown = 0usize;
+                        let mut sections: Vec<(String, String, Vec<Entry>)> = Vec::new();
+                        if !fav_list.is_empty() {
+                            sections.push(("__fav".into(), t("fixtures.favorites"), fav_list));
+                        }
+                        for ((_, key), list) in groups {
+                            let name = list.first().map(|e| e.manufacturer.trim().to_string()).unwrap_or(key.clone());
+                            sections.push((key, name, list));
+                        }
+                        if sections.is_empty() {
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(10.0);
+                                theme::note(ui, &t("fixtures.no_match"));
+                            });
+                        }
+                        for (key, name, list) in sections {
+                            let open = searching || d.open.contains(&key);
+                            if theme::group_header(ui, &name, list.len(), open).clicked() && !searching {
+                                if !d.open.remove(&key) {
+                                    d.open.insert(key.clone());
+                                }
+                            }
+                            if !open {
+                                continue;
+                            }
+                            for e in list {
+                                if shown > 600 {
+                                    break;
+                                }
+                                shown += 1;
+                                let fk = fav_key(&e);
+                                let sel = d.entry.as_ref() == Some(&e);
+                                let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::click());
+                                let star_rect = Rect::from_center_size(rect.left_center() + Vec2::new(16.0, 0.0), Vec2::splat(20.0));
+                                let sr = ui.interact(star_rect, egui::Id::new(("fav", &fk)), Sense::click());
+                                let p = ui.painter();
+                                if sel {
+                                    p.rect_filled(rect, CornerRadius::ZERO, theme::ACCENT_DIM());
+                                } else if r.hovered() || sr.hovered() {
+                                    p.rect_filled(rect, CornerRadius::ZERO, theme::CARD());
+                                }
+                                let is_fav = favs.contains(&fk);
+                                let star_col = if is_fav {
+                                    theme::ACCENT()
+                                } else if sr.hovered() {
+                                    theme::TEXT()
+                                } else if r.hovered() {
+                                    theme::DIM()
+                                } else {
+                                    theme::LINE()
+                                };
+                                theme::star(p, star_rect.center(), 6.0, is_fav, star_col);
+                                p.text(
+                                    rect.left_center() + Vec2::new(34.0, 0.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    &e.model,
+                                    egui::FontId::proportional(13.0),
+                                    if sel { theme::STRONG() } else { theme::TEXT() },
+                                );
+                                let src = match e.source {
+                                    Source::Builtin(_) => t("fixtures.src_builtin"),
+                                    Source::User(_) => t("fixtures.src_own"),
+                                    Source::Qlc(_) => "QLC+".to_string(),
+                                };
+                                p.text(
+                                    rect.right_center() - Vec2::new(10.0, 0.0),
+                                    egui::Align2::RIGHT_CENTER,
+                                    src,
+                                    egui::FontId::proportional(11.0),
+                                    theme::DIM(),
+                                );
+                                if sr.on_hover_text(if is_fav { t("fixtures.unfavorite") } else { t("fixtures.favorite") }).clicked() {
+                                    toggle_fav = Some(fk.clone());
+                                } else if r.clicked() {
+                                    d.entry = Some(e.clone());
+                                    d.def = app.library.get(&e);
+                                    d.mode = 0;
+                                    d.name = e.model.clone();
+                                    let n = d.def.as_ref().and_then(|df| df.modes.first()).map(|m| m.channels.len() as u16).unwrap_or(1);
+                                    d.address = app.project.next_free_address(d.universe, n).unwrap_or(1);
+                                }
+                            }
+                        }
+                        if shown > 600 {
+                            theme::note(ui, &t("fixtures.refine"));
+                        }
+                    },
+                );
             });
             let ui = &mut cols[1];
             match &d.def {
@@ -411,7 +502,7 @@ fn add_dialog(app: &mut App, ctx: &egui::Context) {
                 Some(def) => {
                     ui.label(RichText::new(format!("{} {}", def.manufacturer, def.model)).strong());
                     if !def.kind.is_empty() {
-                        ui.label(RichText::new(&def.kind).color(theme::DIM));
+                        ui.label(RichText::new(&def.kind).color(theme::DIM()));
                     }
                     ui.add_space(4.0);
                     let modes: Vec<String> = def.modes.iter().map(|m| format!("{} ({} ch)", m.name, m.channels.len())).collect();
@@ -464,12 +555,12 @@ fn add_dialog(app: &mut App, ctx: &egui::Context) {
                         RichText::new(tf("fixtures.range", &[("a", d.address.to_string()), ("b", end.to_string())])).color(if end > 512 {
                             theme::RED
                         } else {
-                            theme::DIM
+                            theme::DIM()
                         }),
                     );
                     if let Some(m) = def.modes.get(d.mode) {
                         ui.add_space(4.0);
-                        egui::ScrollArea::vertical().id_salt("chlist").max_height(160.0).show(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt("chlist").max_height((list_h - 250.0).max(140.0)).show(ui, |ui| {
                             for (i, c) in m.channels.iter().enumerate() {
                                 ui.horizontal(|ui| {
                                     let (r, _) = ui.allocate_exact_size(Vec2::new(4.0, 12.0), Sense::hover());
@@ -493,6 +584,15 @@ fn add_dialog(app: &mut App, ctx: &egui::Context) {
             }
         });
     });
+    if let Some(k) = toggle_fav {
+        let favs = &mut app.settings.favorite_fixtures;
+        if let Some(i) = favs.iter().position(|x| *x == k) {
+            favs.remove(i);
+        } else {
+            favs.push(k);
+        }
+        app.settings.save();
+    }
     if add {
         if let Some(def) = &d.def {
             if let Some(m) = def.modes.get(d.mode) {

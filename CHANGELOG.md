@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0] - 2026-12-15
+- New: MIDI controller support: switch devices on under Settings > Controllers, teach pads and faders to console widgets, pads light up while their function runs
+- New: Presets for the virtual console: ready-made rows for brightness, colors, positions, movements and effects, or a whole preset page, with a short explanation on first use
+- New: Preset widget that sets a brightness, color or position for chosen fixtures with one click
+- New: 18 new effects, among them Ballyhoo, tilt wave, pan and tilt sweep, spiral, cross, pendulum, flower, star, scissors, bounce, heartbeat, random strobe and color sparkle
+- New: Effect templates with over 30 ready-made effects that use the fitting fixtures of the show
+- New: Designs Light, Dark and Midnight under Settings > General
+- New: Update bar at the top when a new version is out, optional quiet check every 15 minutes while the program runs
+- New: 19 more hotkey actions (BPM, Grand Master, stop last, console pages, tabs, edit mode, full screen and more) and a button to add the standard hotkeys
+- New: About page in the settings with author, license, links and the libraries used
+- New: Favorites in the fixture library
+- New: Monitor shows fixture categories, a legend for the channel types and a new List view
+- Changed: Add fixture window is larger, manufacturers are grouped and closed until opened
+- Changed: Simple Desk frames every fixture with name, channel range and a line where it ends
+- Changed: Inputs and outputs page redesigned; network adapters are shown by name and addresses are hidden unless switched on
+- Changed: Starting the program a second time brings the open window to the front, double-clicked show files open in it
+- Fix: Buttons and fields were drawn light when Windows is set to light mode
+- Fix: Menu entries under File and Help did not highlight on hover, and the open menu did not follow the mouse
+- Fix: VRSL fixtures could show up twice in the fixture list
+- Fix: Message "already running" after an update
+- Removed: Network adapter list with addresses on the Inputs / Outputs page
+
 ## [0.2.0] - 2026-12-15
 - New: Simple Desk shows all 512 channels of a universe with a horizontal scroll bar, real faders and a jump to any channel
 - New: Brackets with the fixture name above the desk channels that belong to a fixture

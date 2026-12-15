@@ -14,7 +14,7 @@
   <img src="docs/screenshot-console.png" alt="The virtual console with color buttons, effects, faders, an XY pad, a cue list and a color picker" width="100%">
 </p>
 
-Nyrex Magic DMX lets you patch your lights, build scenes, chasers and effects, and play the show with mouse, keyboard and hotkeys on a virtual console. It sends DMX to anything that speaks Art-Net, sACN or OSC, from real nodes on your network to [HNode](https://github.com/Happyrobot33/HNode) for VRSL worlds on the same PC. If you know QLC+, it will feel familiar, and you can bring your QLC+ shows along.
+Nyrex Magic DMX lets you patch your lights, build scenes, chasers and effects, and play the show with mouse, keyboard, hotkeys or a MIDI controller on a virtual console. It sends DMX to anything that speaks Art-Net, sACN or OSC, from real nodes on your network to [HNode](https://github.com/Happyrobot33/HNode) for VRSL worlds on the same PC. If you know QLC+, it will feel familiar, and you can bring your QLC+ shows along.
 
 ## Download
 
@@ -22,7 +22,7 @@ Get `NyrexMagicDMX-Setup-x.y.z.exe` from the [Releases page](https://github.com/
 
 Windows SmartScreen may warn because the setup is not code-signed: choose "More info", then "Run anyway". The release page also has `SHA256SUMS.txt` to check your download.
 
-By default the program looks for a new version on every start, asks you to update, installs it and restarts by itself. Unsaved changes are kept and reopened. In Settings, Updates you can check daily, weekly or never instead, show only a small update button, or download in the background and install when you close the program. After an update the log shows what is new, changed, fixed or removed.
+By default the program looks for a new version on every start and quietly every 15 minutes while it runs. A bar at the top shows a new version; one click installs it and the program restarts by itself. Unsaved changes are kept and reopened. In Settings, Updates you can check daily, weekly or never instead, show only a small update button, or download in the background and install when you close the program. After an update the log shows what is new, changed, fixed or removed.
 
 ## First steps
 
@@ -35,13 +35,15 @@ By default the program looks for a new version on every start, asks you to updat
 
 - **Fixtures.** Generic dimmers, RGB, RGBW, RGBA, RGBWAUV, moving heads, strobes, fog, VRSL movers and static lights, your own `.qxf` files and the whole QLC+ library on your PC. Channel types can be changed per fixture.
 - **Scenes, chasers, collections.** Fades in and out, chaser steps with fade and hold in seconds or beats, loop, ping-pong, single shot and random order.
-- **26 effects.** Pulse, chase, sparkle, fire, lightning, rainbow, color fade, police, circle, figure eight, fan, random movement and more, with spread across fixtures, BPM sync and a live preview.
-- **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads, color pickers and cue lists. Every widget can get a hotkey and can be learned to an OSC message or a DMX input.
+- **44 effects and 30+ templates.** Ballyhoo, sweeps, waves, crossing beams, spiral, star, bounce, chases, strobes, sparkle, fire, rainbow, police and more, with spread across fixtures, BPM sync and a live preview. Templates create a finished effect with the fitting fixtures in one click.
+- **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads, color pickers and cue lists. Every widget can get a hotkey and can be learned to a MIDI pad or fader, an OSC message or a DMX input.
+- **Presets.** Ready-made rows for brightness, colors, positions, movements and effects, or a complete preset page, built from the fixtures of your show.
+- **MIDI controllers.** APC mini, Launchpad, X-Touch or any fader box: switch it on, teach the pads, and they light up while their function runs.
 - **Outputs and inputs.** Art-Net, E1.31 (sACN, unicast or multicast), OSC and loopback, several outputs per universe, as many universes as you need. Inputs can be mixed into a universe.
-- **Live tools.** Simple desk with all 512 faders of a universe, fixture brackets over the channels and a jump to any channel, a channel and fixture monitor, tap tempo, Grand Master, blackout and stop all.
+- **Live tools.** Simple desk with all 512 faders of a universe, a frame around every fixture and a jump to any channel, a monitor with fixture categories, tap tempo, Grand Master, blackout and stop all.
 - **QLC+ import.** Workspaces (`.qxw`) with universes, fixtures, scenes, chasers, sequences, EFX, RGB matrices, collections and the virtual console. A report shows what was converted and what was skipped.
 - **Errors and conflicts.** One page lists problems that can stop a show from working, such as overlapping fixtures, universes without output or double hotkeys. One click opens a filled-in GitHub issue.
-- **Your language.** English, with German built in. More languages and a translated handbook can be added as files.
+- **Your look and language.** Light, Dark and Midnight designs. English, with German built in. More languages and a translated handbook can be added as files.
 
 <p align="center">
   <img src="docs/screenshot-effects.png" alt="The effect editor with a rainbow wave and its live preview" width="100%">
@@ -73,6 +75,10 @@ HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.
 | `Ctrl+,` | Settings |
 | `Ctrl+N` / `Ctrl+O` | New show / open a show |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / save as |
+| `Ctrl+Backspace` | Stop the last started function |
+| `Ctrl+1` … `Ctrl+5` | Console page 1 to 5 |
+| `F2` … `F7` | Switch between the tabs |
+| `F11` | Full screen |
 | Mouse wheel on a desk fader | Change the value (`Shift` for steps of 10) |
 | Double-click a desk fader | Release the channel |
 | Right-click a desk fader | Full, half, zero or release |
@@ -94,7 +100,7 @@ Needs a current stable Rust toolchain. The Windows setup is built with Inno Setu
 
 ## Third-party software
 
-Nyrex Magic DMX is written in Rust and uses [egui and eframe](https://github.com/emilk/egui), [serde](https://serde.rs), [roxmltree](https://github.com/RazrFalcon/roxmltree), [ureq](https://github.com/algesten/ureq) with [rustls](https://github.com/rustls/rustls), [sha2](https://github.com/RustCrypto/hashes), [socket2](https://github.com/rust-lang/socket2), [if-addrs](https://github.com/messense/if-addrs), [rfd](https://github.com/PolyMeilex/rfd), [image](https://github.com/image-rs/image), [dirs](https://github.com/dirs-dev/dirs-rs) and [open](https://github.com/Byron/open-rs), all under MIT or Apache-2.0. QLC+ is a separate project by its own authors; Nyrex Magic DMX only reads its file formats. Art-Net™ is a trademark of Artistic Licence.
+Nyrex Magic DMX is written in Rust and uses [egui and eframe](https://github.com/emilk/egui), [serde](https://serde.rs), [roxmltree](https://github.com/RazrFalcon/roxmltree), [ureq](https://github.com/algesten/ureq) with [rustls](https://github.com/rustls/rustls), [midir](https://github.com/Boddlnagg/midir), [sha2](https://github.com/RustCrypto/hashes), [socket2](https://github.com/rust-lang/socket2), [if-addrs](https://github.com/messense/if-addrs), [rfd](https://github.com/PolyMeilex/rfd), [image](https://github.com/image-rs/image), [dirs](https://github.com/dirs-dev/dirs-rs) and [open](https://github.com/Byron/open-rs), all under MIT or Apache-2.0. QLC+ is a separate project by its own authors; Nyrex Magic DMX only reads its file formats. Art-Net™ is a trademark of Artistic Licence.
 
 ## License
 

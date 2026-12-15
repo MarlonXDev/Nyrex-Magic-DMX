@@ -9,54 +9,93 @@ mod fixtures;
 mod i18n;
 mod io;
 mod library;
+mod midi;
 mod model;
 mod qlc;
 mod settings;
+mod templates;
 mod ui;
 mod update;
 
 use std::path::PathBuf;
 
 #[cfg(windows)]
-fn single_instance() -> bool {
+fn mutex_free() -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
     let name: Vec<u16> = "Local\\NyrexMagicDMX.Instance\0".encode_utf16().collect();
-    for _ in 0..40 {
-        unsafe {
-            let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-            if !h.is_null() {
-                if GetLastError() != ERROR_ALREADY_EXISTS {
-                    return true;
-                }
-                CloseHandle(h);
-            }
+    unsafe {
+        let h = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        if h.is_null() {
+            return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(150));
+        if GetLastError() != ERROR_ALREADY_EXISTS {
+            return true;
+        }
+        CloseHandle(h);
     }
     false
 }
 
 #[cfg(windows)]
-fn already_running() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONINFORMATION, MB_OK};
-    let text: Vec<u16> = "Nyrex Magic DMX is already running.\0".encode_utf16().collect();
-    let title: Vec<u16> = "Nyrex Magic DMX\0".encode_utf16().collect();
-    unsafe {
-        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONINFORMATION);
+fn focus_running() -> bool {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+    unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
+        let mut buf = [0u16; 256];
+        let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        if IsWindowVisible(hwnd) != 0 && title.starts_with("Nyrex Magic DMX") {
+            *(found as *mut HWND) = hwnd;
+            return 0;
+        }
+        1
     }
+    let mut found: HWND = std::ptr::null_mut();
+    unsafe {
+        EnumWindows(Some(each), &mut found as *mut HWND as LPARAM);
+        if found.is_null() {
+            return false;
+        }
+        if IsIconic(found) != 0 {
+            ShowWindow(found, SW_RESTORE);
+        }
+        SetForegroundWindow(found);
+    }
+    true
+}
+
+#[cfg(windows)]
+fn single_instance(open: Option<&std::path::Path>) -> bool {
+    for i in 0..40 {
+        if mutex_free() {
+            return true;
+        }
+        if focus_running() {
+            if let Some(p) = open {
+                let _ = std::fs::create_dir_all(settings::data_dir());
+                let _ = std::fs::write(settings::open_request_path(), p.to_string_lossy().as_bytes());
+            }
+            return false;
+        }
+        if i < 39 {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+        }
+    }
+    false
 }
 
 fn main() -> eframe::Result<()> {
+    let open = std::env::args_os().skip(1).map(PathBuf::from).find(|p| p.exists());
     #[cfg(windows)]
-    if !single_instance() {
-        already_running();
+    if !single_instance(open.as_deref()) {
         return Ok(());
     }
     diag::set_log_file(settings::log_path());
     diag::install_panic_hook();
     i18n::load_extra(&settings::lang_dirs());
-    let open = std::env::args_os().skip(1).map(PathBuf::from).find(|p| p.exists());
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon-256.png")).ok();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Nyrex Magic DMX")

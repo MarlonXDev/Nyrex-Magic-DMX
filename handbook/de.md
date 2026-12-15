@@ -22,6 +22,8 @@ Die oberste Zeile enthält die zwei Menüs und die Arbeitsbereiche.
 - **Help** (Hilfe) öffnet dieses Handbuch und das Fenster Über.
 - Die Tabs **Fixtures**, **Funktionen**, **Virtual Console**, **Simple Desk**, **Ein- / Ausgänge** und **Monitor** sind die Arbeitsbereiche. Fahr mit der Maus über einen Tab, um zu sehen, wofür er ist.
 
+Wenn eine neue Version da ist, erscheint über den Menüs eine lila Leiste. **Jetzt aktualisieren** installiert sie, **Was ist neu** zeigt die Release-Notizen, das X blendet die Leiste bis später aus (ein kleiner oranger Knopf oben rechts holt sie zurück).
+
 Einstellungen, Handbuch und Über öffnen sich als Fenster in der Mitte des Bildschirms. Das Programm dahinter wird dunkler. Schließen mit dem **X** oben rechts, mit **Esc** oder mit einem Klick daneben.
 
 ### Master-Leiste
@@ -50,7 +52,7 @@ Ein kleines **?** neben einer Überschrift erklärt diesen Bereich. Fahr mit der
 - Die letzte Show öffnet sich beim nächsten Start wieder. Das lässt sich unter Einstellungen > Allgemein abschalten.
 - Bevor ein Update installiert wird, bleiben ungespeicherte Änderungen erhalten und werden nach dem Neustart wieder geöffnet.
 
-Das Programm kann nur einmal gleichzeitig laufen, damit nie zwei Kopien unterschiedliche Werte an dieselben Lampen senden.
+Das Programm kann nur einmal gleichzeitig laufen, damit nie zwei Kopien unterschiedliche Werte an dieselben Lampen senden. Ein zweiter Start holt das offene Fenster nach vorne; eine per Doppelklick geöffnete `.nmdx`-Datei öffnet sich in diesem Fenster.
 
 ## Universen, Ein- und Ausgänge
 
@@ -58,14 +60,14 @@ Das Programm kann nur einmal gleichzeitig laufen, damit nie zwei Kopien untersch
 
 Ein Universum sind 512 DMX-Kanäle. Eine neue Show hat vier. Unter **Ein- / Ausgänge** zeigt die Liste links jedes Universum mit seinen Ausgängen (OUT) und dem Eingang (IN). **+ Universum** fügt eins hinzu, **− Universum** entfernt das ausgewählte; das geht nur, wenn keine Fixtures darauf liegen. Umbenennen im Feld oben rechts.
 
-Jedes Universum kann **mehrere Ausgänge gleichzeitig** haben, zum Beispiel Art-Net an HNode und sACN an einen Node auf der Bühne. Hinzufügen mit den Knöpfen unter den Ausgängen, an- und ausschalten mit dem Häkchen, entfernen mit dem X.
+Jedes Universum kann **mehrere Ausgänge gleichzeitig** haben, zum Beispiel Art-Net an HNode und sACN an einen Node auf der Bühne. Hinzufügen mit den Knöpfen unter den Ausgängen, an- und ausschalten mit dem Schalter, entfernen mit dem X. Die Liste links zeigt in Worten, wohin jedes Universum sendet.
 
 ### Art-Net
 
 Art-Net ist der verbreitetste Weg, DMX über ein Netzwerk zu schicken.
 
-- **Netzwerkadapter**: der Adapter, über den die Pakete rausgehen. `127.0.0.1` heißt nur dieser PC. Für echte Nodes deine Netzwerkkarte wählen.
-- **Zieladresse**: wohin die Pakete gehen. `127.0.0.1` für Programme auf diesem PC, **Broadcast** für alle Nodes in dem Netz, oder die IP-Adresse eines Nodes.
+- **Senden an**: **Dieser PC** für Programme auf diesem Computer wie HNode, **Broadcast ins Netzwerk** für alle Art-Net-Geräte im Netzwerk, oder **Ein Gerät** für einen einzelnen Node; dann seine Adresse eintragen.
+- **Netzwerkadapter**: die Netzwerkkarte, über die die Daten rausgehen, angezeigt mit ihrem Namen, zum Beispiel *Ethernet* (Kabel) oder *WLAN*. Angezeigt werden nur die Namen. **Netzwerk-Adressen anzeigen** unten blendet die Adressen ein; das sind Adressen in deinem Heimnetz, nicht deine Internet-Adresse.
 - **Art-Net-Universum**: die Universumsnummer im Netz. Universum 1 der Show ist Art-Net-Universum 0, wie in QLC+. Net, Sub und Uni stehen daneben.
 - **Port**: 6454 ist der Art-Net-Standard. Nur ändern, wenn ein Empfänger es verlangt.
 
@@ -101,7 +103,7 @@ Jedes Universum kann einen Eingang haben: Art-Net, sACN, OSC oder Loopback. Wäh
 ### Fixtures hinzufügen
 
 1. **+ Fixture hinzufügen** drücken.
-2. Links nach Hersteller oder Modell suchen und das Fixture anklicken.
+2. Links nach Hersteller oder Modell suchen oder eine Hersteller-Gruppe per Klick aufklappen, und das Fixture anklicken.
 3. Den **Modus** wählen (die Kanalbelegung, auf die dein Fixture eingestellt ist).
 4. **Name**, **Anzahl**, **Universum** und **Startadresse** einstellen. **Nächste freie** findet die erste freie Adresse. **Abstand dazwischen** lässt leere Kanäle zwischen mehreren Fixtures.
 5. Die Zeile darunter zeigt, welche Kanäle belegt werden, die Liste zeigt die Belegung. **Hinzufügen** drücken.
@@ -112,8 +114,10 @@ Mehrere Fixtures bekommen Nummern hinter dem Namen, zum Beispiel Par 1, Par 2.
 
 - **Generische** Fixtures: Dimmer, RGB, RGBW, RGBA, RGBWAUV, Moving Head Spot und Wash, Strobo, Nebelmaschine, Laser und allgemeine Geräte mit 2 bis 32 Kanälen.
 - **VRSL** Moving Head und Static Light für VRChat-Welten.
-- **★** markiert deine eigenen Fixtures. Hinzufügen mit **Bibliothek > Fixture-Datei importieren (.qxf)**.
+- **Eigenes** markiert deine eigenen Fixtures. Hinzufügen mit **Bibliothek > Fixture-Datei importieren (.qxf)**.
 - **QLC+** markiert Fixtures aus der QLC+-Bibliothek auf diesem PC. Ist QLC+ installiert, werden seine Bibliothek und deine eigenen QLC+-Fixtures beim Start gefunden. **Bibliothek > QLC+-Fixtures neu suchen** sucht nochmal, zum Beispiel nachdem du in QLC+ ein neues Fixture angelegt hast.
+
+Alle Gruppen sind zuerst zugeklappt, damit die Liste kurz bleibt; ein Klick klappt eine Gruppe auf. Beim Suchen ist jede Gruppe mit Treffer offen. Ein Klick auf den **Stern** vor einem Fixture legt es in die **Favoriten**, die immer die erste Gruppe sind. Dasselbe Fixture steht nie doppelt in der Liste, auch wenn es eingebaut ist und zusätzlich in deiner QLC+-Bibliothek liegt.
 
 ### Fixtures bearbeiten und Kanaltypen
 
@@ -162,11 +166,11 @@ Mit **Zeit in Beats** zählen Fade und Halten in Beats des globalen BPM, der Cha
 
 ### Effekte
 
-Effekte erzeugen Werte live. Wähle den Effekttyp, dann die Fixtures, in der Reihenfolge, in der der Effekt über sie laufen soll.
+Effekte erzeugen Werte live. Wähle den Effekttyp, dann die Fixtures, in der Reihenfolge, in der der Effekt über sie laufen soll. Es gibt 44 Effekttypen:
 
-- **Helligkeit**: Pulsieren, Sägezahn, Rampe runter, Blinken, Stroboskop, Lauflicht, Lauflicht hin und her, Flackern, Funkeln, Feuer, Blitze, Atmen.
-- **Farbe**: Regenbogen, Farbübergang, Farb-Lauflicht, Polizei, Farb-Strobo, Zufallsfarben.
-- **Bewegung**: Kreis, Acht, Linie waagerecht und senkrecht, Quadrat, Raute, Fächer, Zufallsbewegung.
+- **Helligkeit**: Pulsieren, Sägezahn, Rampe runter, Blinken, Stroboskop, Lauflicht, Lauflicht hin und her, Flackern, Funkeln, Feuer, Blitze, Atmen, Herzschlag, Zufalls-Strobo.
+- **Farbe**: Regenbogen, Farbübergang, Farb-Lauflicht, Polizei, Farb-Strobo, Zufallsfarben, zwei Farben im Wechsel, Farb-Funkeln.
+- **Bewegung**: Kreis, Acht, Linie waagerecht und senkrecht, Quadrat, Raute, Fächer, Zufallsbewegung, Ballyhoo, Tilt-Welle, Pan-Schwenk, Tilt-Schwenk, Spirale, Kreuz, Pendel, Blume, Dreieck, Stern, Lissajous-Schleife, Schere, Tilt-Fächer, Hüpfen.
 
 Die Parameter:
 
@@ -180,6 +184,10 @@ Die Parameter:
 - **Weiß-Kanal nutzen** legt den Weißanteil einer Farbe auf die weiße LED.
 
 Die **Vorschau** zeigt das Ergebnis, bevor es an die Lampen geht. **Alle passenden** fügt jedes Fixture hinzu, das die nötigen Kanäle hat.
+
+### Effekt-Vorlagen
+
+**Effekt-Vorlagen** unter den Knöpfen für neue Funktionen enthält über 30 fertige Effekte: Movements wie Ballyhoo, Publikums-Schwenk, Kreuzende Strahlen, Auffächern oder Hüpfen im Takt, Farbeffekte wie Regenbogen-Welle, Polizei oder Ozean und Helligkeitseffekte wie Lauflicht im Takt, Zufalls-Strobo oder Herzschlag. Ein Klick legt den Effekt an, alle passenden Fixtures deiner Show sind schon angehakt: Moving Heads bei Movements, RGB-Fixtures bei Farben. Danach lässt er sich wie jeder andere Effekt ändern.
 
 ### Collections
 
@@ -217,6 +225,20 @@ Mit **Fertig** wieder spielen.
 - **Farbwähler**: zwölf Farben und Aus für die gewählten RGB-Fixtures.
 - **Cue-Liste**: die Schritte eines Chasers mit ihren Zeiten.
 - **Text**: eine Überschrift, um die Seite zu gliedern.
+- **Preset**: ein Klick setzt eine Helligkeit, eine Farbe oder eine Position für gewählte Fixtures (siehe Presets).
+
+### Presets
+
+Presets sind fertige Button-Reihen. Im Bearbeiten-Modus in der zweiten Zeile **Presets** öffnen:
+
+- **Helligkeits-Reihe**: 100 %, 75 %, 50 %, 25 %, 10 % und Aus für jedes Fixture mit Dimmer.
+- **Farb-Reihe**: zwölf Farben für jedes RGB-Fixture.
+- **Positions-Reihe**: Mitte, Publikum, Boden, Nach oben, Links, Rechts und Decke für Moving Heads.
+- **Movement-Reihe**: zehn Movements als Effekte für deine Moving Heads.
+- **Effekt-Reihe**: zehn Farb- und Helligkeitseffekte.
+- **Neue Seite mit allen Presets** legt eine Seite mit allen fünf Reihen an.
+
+Ein Klick schaltet ein Preset ein, nochmal klicken gibt die Fixtures an die Show zurück. In jeder Reihe ist immer nur ein Preset an, so lassen sich Helligkeit, Farbe und Position kombinieren. Eine Reihe nutzt beim Anlegen alle passenden Fixtures deiner Show. Zum Ändern **Bearbeiten** drücken, das Preset anklicken und rechts die Fixtures anhaken; **Diese Fixtures für die ganze Reihe nutzen** kopiert die Liste auf die anderen Buttons der Reihe. Movement- und Effekt-Buttons starten Effekte; deren Fixtures stellst du im Tab Funktionen ein. Ein gelbes **!** auf einem Preset heißt, dass es noch keine Fixtures hat. Das **?** neben Presets zeigt diese Erklärung nochmal.
 
 ### Hotkeys für Widgets
 
@@ -224,19 +246,30 @@ Im Bearbeiten-Modus das Widget auswählen, auf den Hotkey-Knopf klicken und die 
 
 ### Externe Steuerung
 
-Widgets lassen sich auch von einer OSC-App (zum Beispiel TouchOSC) oder einem DMX-Eingang bewegen.
+Widgets lassen sich auch von einem MIDI-Controller, einer OSC-App (zum Beispiel TouchOSC) oder einem DMX-Eingang spielen.
 
-1. Für OSC unter Einstellungen > Allgemein **OSC-Steuereingang** einschalten (Standard Port 7701). Für DMX unter Ein- / Ausgänge einem Universum einen Eingang geben.
+1. Für MIDI den Controller unter Einstellungen > Controller einschalten. Für OSC unter Einstellungen > Allgemein **OSC-Steuereingang** einschalten (Standard Port 7701). Für DMX unter Ein- / Ausgänge einem Universum einen Eingang geben.
 2. Im Bearbeiten-Modus das Widget auswählen und den Knopf unter **Externe Steuerung** klicken.
-3. Den Regler in der OSC-App oder am DMX-Eingang bewegen. Das Widget lernt ihn an.
+3. Das Pad drücken, den Fader bewegen oder die OSC-Nachricht senden. Das Widget lernt sie an.
 
-Buttons reagieren ab der Hälfte, Fader folgen dem Wert.
+Buttons reagieren ab der Hälfte, Fader folgen dem Wert. Flash-Buttons bleiben an, solange ein MIDI-Pad gedrückt ist.
+
+## Controller (MIDI)
+
+Jeder USB-MIDI-Controller funktioniert, zum Beispiel ein APC mini, ein Launchpad, ein X-Touch oder eine Faderbox.
+
+1. Controller einstecken und **Einstellungen > Controller** öffnen. Steht er nicht in der Liste, **Neu suchen** drücken.
+2. Mit seinem Schalter einschalten. Ein grüner Punkt zeigt, dass er verbunden ist.
+3. **Letzte Nachricht** zeigt, was der Controller sendet; so siehst du, ob er funktioniert.
+4. Pads und Fader wie unter Externe Steuerung beschrieben an Konsolen-Widgets anlernen.
+
+Mit **Controller-Knöpfe leuchten lassen** leuchten bei Controllern mit LEDs die Pads, solange ihre Funktion läuft. Unter Windows kann immer nur ein Programm ein MIDI-Gerät nutzen; zeigt ein Gerät einen Fehler, andere Programme schließen, die es nutzen, und das Gerät aus- und wieder einschalten.
 
 ## Simple Desk
 
 Das Simple Desk zeigt für jeden der 512 Kanäle des gewählten Universums einen Fader. Seitlich scrollen mit der Scrollleiste unten, oder springen mit **Zu Kanal** und den Bereichsknöpfen.
 
-Die Klammern über den Fadern zeigen, welche Kanäle zu welchem Fixture gehören, darüber steht der Fixture-Name. Jeder Fader zeigt Kanalnummer, Kanalname und eine farbige Linie für den Typ.
+Jedes Fixture hat einen Rahmen um seine Fader mit Name und Kanalbereich oben, und ein heller Strich markiert, wo das Fixture endet. Jeder Fader zeigt Kanalnummer, Kanalname und eine farbige Linie für den Typ.
 
 - Fader ziehen, oder das **Mausrad** darüber nutzen (Shift für 10er-Schritte).
 - **Rechtsklick** auf einen Fader für voll, halb, null oder freigeben.
@@ -246,7 +279,9 @@ Ein Kanal, den du am Desk angefasst hast, **überschreibt die ganze Show** und i
 
 ## Monitor
 
-**Kanäle** zeigt alle 512 Werte eines Universums als Raster; der Anfang jedes Fixtures ist markiert, farbige Linien zeigen die Kanaltypen. Mit der Maus über einem Feld siehst du Fixture und Kanal. **Fixtures** zeigt jedes Fixture als Farbfeld mit aktueller Farbe und Helligkeit und bei Moving Heads ein kleines Positionsfeld.
+- **Kanäle** zeigt alle 512 Werte eines Universums als Raster. Die Legende oben erklärt Farben und Kürzel (DIM, R, G, B, PAN, TILT, STRB und so weiter), ein heller Strich markiert, wo ein Fixture beginnt, und benachbarte Fixtures haben unterschiedliche Töne. Mit der Maus über einem Feld siehst du Fixture, Kategorie und Kanal.
+- **Fixtures** zeigt jedes Fixture als Karte mit aktueller Farbe und Helligkeit, sortiert in Kategorien: Moving Heads, Farbe / LED, Dimmer, Strobos, Effekte und Sonstige.
+- **Liste** zeigt jedes Fixture in einer Zeile mit allen Kanälen und Werten, genauso sortiert.
 
 ## Wie die Ausgabe gemischt wird
 
@@ -266,9 +301,16 @@ Für jeden Kanal berechnet das Programm etwa 44-mal pro Sekunde einen Wert:
 - **Strg+B**: Blackout
 - **Shift+Esc**: alles stoppen
 - **Strg+T**: Tap-Tempo
-- **Bild hoch / Bild runter**: vorherige oder nächste Konsolen-Seite
+- **Strg+Rücktaste**: zuletzt gestartete Funktion stoppen
+- **Alt+Hoch / Alt+Runter**: BPM hoch oder runter
+- **Strg+Hoch / Strg+Runter**: Grand Master hoch oder runter, **Strg+Pos1 / Strg+Ende**: Grand Master auf 100 % oder 0 %
+- **Strg+R**: alle Simple-Desk-Kanäle freigeben
+- **Bild hoch / Bild runter**: vorherige oder nächste Konsolen-Seite, **Strg+1 … Strg+5**: Konsolen-Seite 1 bis 5
+- **Strg+E**: Konsole Bearbeiten an oder aus
+- **F2 … F7**: Fixtures, Funktionen, Virtual Console, Simple Desk, Ein- / Ausgänge, Monitor
+- **F11**: Vollbild
 
-Die Show-Hotkeys (Blackout, alles stoppen, Tap, Seiten, Grand Master) lassen sich unter Einstellungen > Hotkeys ändern. Hotkeys sind pausiert, während du in ein Textfeld tippst oder ein Fenster wie dieses offen ist.
+Diese Show-Hotkeys lassen sich unter Einstellungen > Hotkeys ändern. Shows aus älteren Versionen starten mit weniger Hotkeys; **Standard-Hotkeys hinzufügen** ergänzt die fehlenden, ohne schon belegte Tasten anzufassen. Hotkeys sind pausiert, während du in ein Textfeld tippst oder ein Fenster wie dieses offen ist.
 
 ## Import aus QLC+
 
@@ -287,14 +329,15 @@ Die Einstellungen öffnest du mit **File > Einstellungen** oder **Strg+,**.
 
 ### Allgemein
 
-Sprache, Größe der Oberfläche, DMX-Bildrate (44 Hz ist der DMX-Standard), letzte Show beim Start öffnen, QLC+-Fixture-Bibliothek nutzen und der OSC-Steuereingang. **Datenordner öffnen** zeigt, wo Einstellungen, Logs und deine Fixtures liegen.
+Sprache, Design (Hell, Dunkel oder Midnight), Größe der Oberfläche, DMX-Bildrate (44 Hz ist der DMX-Standard), letzte Show beim Start öffnen, QLC+-Fixture-Bibliothek nutzen und der OSC-Steuereingang. **Datenordner öffnen** zeigt, wo Einstellungen, Logs und deine Fixtures liegen.
 
 ### Updates
 
 - **Nach Updates suchen**: bei jedem Start, einmal am Tag, einmal pro Woche oder nie (dann nur mit **Jetzt prüfen**).
+- **Während des Betriebs**: zusätzlich alle 15 Minuten leise nachsehen, damit eine neue Version ein paar Minuten nach der Veröffentlichung erscheint, ohne Neustart. Hat sich nichts geändert, wird nichts geladen.
 - **Wenn ein Update gefunden wird**:
-  - **In einem Fenster fragen**: ein Fenster in der Mitte fragt, ob jetzt aktualisiert werden soll; das Programm startet danach von selbst neu.
-  - **Nur einen kleinen Knopf zeigen**: kein Fenster, nur ein oranger Knopf oben rechts; klick ihn, wenn du bereit bist.
+  - **In einem Fenster fragen**: beim Start fragt ein Fenster in der Mitte, ob jetzt aktualisiert werden soll; das Programm startet danach von selbst neu. Updates, die während des Betriebs gefunden werden, zeigen nur die Leiste, damit die Show nicht unterbrochen wird.
+  - **Nur die Leiste oben zeigen**: kein Fenster, nur die lila Leiste; klick auf **Jetzt aktualisieren**, wenn du bereit bist.
   - **Im Hintergrund laden, beim Schließen installieren**: nichts unterbricht die Show; das Update wird beim Schließen des Programms installiert, der nächste Start nutzt die neue Version.
 - **Update-Log**: nach einem Update zeigen, was neu ist.
 
@@ -304,6 +347,10 @@ Unter den Optionen steht das ganze Update-Log aller Versionen.
 
 Die Show-Hotkeys mit ihrer Aktion. Auf die Taste klicken, um sie zu ändern, X zum Entfernen, **+ Hotkey** zum Hinzufügen. Darunter stehen alle Widget-Hotkeys der Konsole.
 
+### Controller
+
+MIDI-Controller, siehe das Kapitel Controller (MIDI).
+
 ### Fehler und Konflikte
 
 Diese Seite listet Probleme, durch die etwas nicht funktionieren kann: überlappende Fixtures, Universen mit Fixtures aber ohne Ausgang, zwei Universen mit demselben Ziel, doppelt belegte Tasten, Buttons ohne Funktion, Effekte ohne passende Kanäle, Netzwerkfehler und mehr.
@@ -311,6 +358,10 @@ Diese Seite listet Probleme, durch die etwas nicht funktionieren kann: überlapp
 - **Bericht kopieren** kopiert eine Zusammenfassung mit Version, Konflikten und letzten Fehlern.
 - **Auf GitHub melden** öffnet ein neues GitHub-Issue mit dieser Zusammenfassung. Schreib dazu, was passiert ist, und schick es dort ab.
 - **Log-Ordner öffnen** zeigt die Log-Datei.
+
+### Über
+
+Version, Autor (NyrexFur / MarlonXDev), Links zur GitHub-Seite, zu allen Versionen und zur Fehlermeldung, die MIT-Lizenz mit vollem Text und die Open-Source-Bibliotheken, die das Programm nutzt.
 
 ## Updates
 
@@ -333,4 +384,5 @@ Englisch ist Standard. Deutsch ist eingebaut; umschalten unter Einstellungen > A
 - **Eine Lampe reagiert nicht auf die Show**: Simple Desk prüfen; ein gehaltener Kanal überschreibt die Show. Gib ihn frei.
 - **Ein Hotkey tut nichts**: offene Fenster schließen und ins Programm klicken; während du tippst, sind Hotkeys pausiert.
 - **An einem echten Node kommt nichts an**: den richtigen Netzwerkadapter wählen und die IP des Nodes oder die Broadcast-Adresse nehmen.
-- **Das Programm sagt, es läuft schon**: erst die andere Kopie schließen, oder nach einem Update ein paar Sekunden warten.
+- **Ein MIDI-Controller tut nichts**: Einstellungen > Controller prüfen. Er muss eingeschaltet sein und einen grünen Punkt zeigen, und Letzte Nachricht muss sich ändern, wenn du ein Pad drückst. Dann das Pad an ein Widget anlernen.
+- **Beim erneuten Starten passiert nichts**: das Programm ist schon offen; das offene Fenster kommt nach vorne.

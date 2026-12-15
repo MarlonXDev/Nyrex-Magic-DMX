@@ -163,6 +163,64 @@ impl Fixture {
     pub fn has(&self, kind: ChannelKind) -> bool {
         self.find(kind).is_some()
     }
+
+    pub fn category(&self) -> FixtureCategory {
+        let name = format!("{} {}", self.manufacturer, self.model).to_lowercase();
+        if self.has(ChannelKind::Pan) || self.has(ChannelKind::Tilt) {
+            FixtureCategory::Moving
+        } else if self.has(ChannelKind::Red) && self.has(ChannelKind::Green) && self.has(ChannelKind::Blue) {
+            FixtureCategory::Color
+        } else if name.contains("laser") || name.contains("fog") || name.contains("haze") || name.contains("smoke") {
+            FixtureCategory::Effect
+        } else if self.has(ChannelKind::Shutter) || name.contains("strob") {
+            FixtureCategory::Strobe
+        } else if self.has(ChannelKind::Dimmer) && self.channels.len() <= 2 {
+            FixtureCategory::Dimmer
+        } else {
+            FixtureCategory::Other
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FixtureCategory {
+    Moving,
+    Color,
+    Dimmer,
+    Strobe,
+    Effect,
+    Other,
+}
+
+impl FixtureCategory {
+    pub const ALL: [FixtureCategory; 6] = [
+        FixtureCategory::Moving,
+        FixtureCategory::Color,
+        FixtureCategory::Dimmer,
+        FixtureCategory::Strobe,
+        FixtureCategory::Effect,
+        FixtureCategory::Other,
+    ];
+    pub fn key(self) -> &'static str {
+        match self {
+            FixtureCategory::Moving => "cat.moving",
+            FixtureCategory::Color => "cat.color",
+            FixtureCategory::Dimmer => "cat.dimmer",
+            FixtureCategory::Strobe => "cat.strobe",
+            FixtureCategory::Effect => "cat.effect",
+            FixtureCategory::Other => "cat.other",
+        }
+    }
+    pub fn color(self) -> [u8; 3] {
+        match self {
+            FixtureCategory::Moving => [80, 150, 230],
+            FixtureCategory::Color => [200, 90, 220],
+            FixtureCategory::Dimmer => [220, 220, 220],
+            FixtureCategory::Strobe => [230, 200, 70],
+            FixtureCategory::Effect => [90, 200, 150],
+            FixtureCategory::Other => [140, 140, 148],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -231,6 +289,24 @@ pub enum EffectKind {
     Diamond,
     Fan,
     RandomMove,
+    Ballyhoo,
+    Wave,
+    PanSweep,
+    TiltSweep,
+    Spiral,
+    Cross,
+    Pendulum,
+    Flower,
+    Triangle,
+    Star,
+    Lissajous,
+    Scissor,
+    TiltFan,
+    Bounce,
+    Heartbeat,
+    RandomStrobe,
+    Alternate,
+    ColorSparkle,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,7 +317,7 @@ pub enum EffectGroup {
 }
 
 impl EffectKind {
-    pub const ALL: [EffectKind; 26] = [
+    pub const ALL: [EffectKind; 44] = [
         EffectKind::Pulse,
         EffectKind::Saw,
         EffectKind::RampDown,
@@ -254,12 +330,16 @@ impl EffectKind {
         EffectKind::Fire,
         EffectKind::Lightning,
         EffectKind::Breathe,
+        EffectKind::Heartbeat,
+        EffectKind::RandomStrobe,
         EffectKind::Rainbow,
         EffectKind::ColorFade,
         EffectKind::ColorChase,
         EffectKind::Police,
         EffectKind::ColorStrobe,
         EffectKind::RandomColor,
+        EffectKind::Alternate,
+        EffectKind::ColorSparkle,
         EffectKind::Circle,
         EffectKind::Eight,
         EffectKind::LineHorizontal,
@@ -268,15 +348,28 @@ impl EffectKind {
         EffectKind::Diamond,
         EffectKind::Fan,
         EffectKind::RandomMove,
+        EffectKind::Ballyhoo,
+        EffectKind::Wave,
+        EffectKind::PanSweep,
+        EffectKind::TiltSweep,
+        EffectKind::Spiral,
+        EffectKind::Cross,
+        EffectKind::Pendulum,
+        EffectKind::Flower,
+        EffectKind::Triangle,
+        EffectKind::Star,
+        EffectKind::Lissajous,
+        EffectKind::Scissor,
+        EffectKind::TiltFan,
+        EffectKind::Bounce,
     ];
 
     pub fn group(self) -> EffectGroup {
         use EffectKind::*;
         match self {
-            Pulse | Saw | RampDown | Blink | Strobe | Chase | BounceChase | Flicker | Sparkle | Fire | Lightning | Breathe => {
-                EffectGroup::Intensity
-            }
-            Rainbow | ColorFade | ColorChase | Police | ColorStrobe | RandomColor => EffectGroup::Color,
+            Pulse | Saw | RampDown | Blink | Strobe | Chase | BounceChase | Flicker | Sparkle | Fire | Lightning | Breathe | Heartbeat
+            | RandomStrobe => EffectGroup::Intensity,
+            Rainbow | ColorFade | ColorChase | Police | ColorStrobe | RandomColor | Alternate | ColorSparkle => EffectGroup::Color,
             _ => EffectGroup::Movement,
         }
     }
@@ -310,6 +403,24 @@ impl EffectKind {
             Diamond => "fx.diamond",
             Fan => "fx.fan",
             RandomMove => "fx.random_move",
+            Ballyhoo => "fx.ballyhoo",
+            Wave => "fx.wave",
+            PanSweep => "fx.pan_sweep",
+            TiltSweep => "fx.tilt_sweep",
+            Spiral => "fx.spiral",
+            Cross => "fx.cross",
+            Pendulum => "fx.pendulum",
+            Flower => "fx.flower",
+            Triangle => "fx.triangle",
+            Star => "fx.star",
+            Lissajous => "fx.lissajous",
+            Scissor => "fx.scissor",
+            TiltFan => "fx.tilt_fan",
+            Bounce => "fx.bounce",
+            Heartbeat => "fx.heartbeat",
+            RandomStrobe => "fx.random_strobe",
+            Alternate => "fx.alternate",
+            ColorSparkle => "fx.color_sparkle",
         }
     }
 
@@ -317,6 +428,14 @@ impl EffectKind {
         use EffectKind::*;
         match self {
             Strobe | ColorStrobe => 8.0,
+            RandomStrobe => 1.5,
+            Heartbeat => 1.0,
+            Alternate => 1.0,
+            ColorSparkle => 4.0,
+            Ballyhoo => 0.4,
+            Bounce => 0.8,
+            Wave | PanSweep | TiltSweep | Cross | Pendulum | Scissor | TiltFan => 0.3,
+            Spiral | Flower | Triangle | Star | Lissajous => 0.15,
             Flicker | Sparkle | Fire => 6.0,
             Lightning => 0.5,
             Breathe => 0.25,
@@ -499,6 +618,13 @@ impl Hotkey {
 pub enum ExtInput {
     Osc(String),
     Dmx { universe: usize, channel: u16 },
+    Midi { channel: u8, kind: MidiKind, number: u8 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MidiKind {
+    Note,
+    Cc,
 }
 
 impl ExtInput {
@@ -506,6 +632,8 @@ impl ExtInput {
         match self {
             ExtInput::Osc(p) => format!("OSC {p}"),
             ExtInput::Dmx { universe, channel } => format!("DMX U{} Ch{}", universe + 1, channel),
+            ExtInput::Midi { channel, kind: MidiKind::Note, number } => format!("MIDI Ch{} Note {number}", channel + 1),
+            ExtInput::Midi { channel, kind: MidiKind::Cc, number } => format!("MIDI Ch{} CC {number}", channel + 1),
         }
     }
 }
@@ -577,6 +705,24 @@ pub enum WidgetKind {
     ColorPicker { fixtures: Vec<u32>, color: [u8; 3] },
     CueList { chaser: Option<u32> },
     Label,
+    Preset { fixtures: Vec<u32>, preset: PresetKind },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum PresetKind {
+    Level(u8),
+    Color([u8; 3]),
+    Position(f32, f32),
+}
+
+impl PresetKind {
+    pub fn group(&self) -> u8 {
+        match self {
+            PresetKind::Level(_) => 0,
+            PresetKind::Color(_) => 1,
+            PresetKind::Position(..) => 2,
+        }
+    }
 }
 
 impl WidgetKind {
@@ -588,6 +734,7 @@ impl WidgetKind {
             WidgetKind::ColorPicker { .. } => "widget.color",
             WidgetKind::CueList { .. } => "widget.cuelist",
             WidgetKind::Label => "widget.label",
+            WidgetKind::Preset { .. } => "widget.preset",
         }
     }
 }
@@ -642,29 +789,124 @@ pub enum GlobalAction {
     PrevPage,
     GrandMasterUp,
     GrandMasterDown,
+    GrandMasterFull,
+    GrandMasterOff,
+    BpmUp,
+    BpmDown,
+    StopLast,
+    ReleaseDesk,
+    ToggleEdit,
+    Page1,
+    Page2,
+    Page3,
+    Page4,
+    Page5,
+    TabFixtures,
+    TabFunctions,
+    TabConsole,
+    TabDesk,
+    TabIo,
+    TabMonitor,
+    Fullscreen,
 }
 
 impl GlobalAction {
-    pub const ALL: [GlobalAction; 7] = [
+    pub const ALL: [GlobalAction; 26] = [
         GlobalAction::Blackout,
         GlobalAction::StopAll,
+        GlobalAction::StopLast,
         GlobalAction::TapTempo,
-        GlobalAction::NextPage,
-        GlobalAction::PrevPage,
+        GlobalAction::BpmUp,
+        GlobalAction::BpmDown,
         GlobalAction::GrandMasterUp,
         GlobalAction::GrandMasterDown,
+        GlobalAction::GrandMasterFull,
+        GlobalAction::GrandMasterOff,
+        GlobalAction::ReleaseDesk,
+        GlobalAction::NextPage,
+        GlobalAction::PrevPage,
+        GlobalAction::Page1,
+        GlobalAction::Page2,
+        GlobalAction::Page3,
+        GlobalAction::Page4,
+        GlobalAction::Page5,
+        GlobalAction::ToggleEdit,
+        GlobalAction::TabFixtures,
+        GlobalAction::TabFunctions,
+        GlobalAction::TabConsole,
+        GlobalAction::TabDesk,
+        GlobalAction::TabIo,
+        GlobalAction::TabMonitor,
+        GlobalAction::Fullscreen,
     ];
     pub fn key(self) -> &'static str {
+        use GlobalAction::*;
         match self {
-            GlobalAction::Blackout => "action.blackout",
-            GlobalAction::StopAll => "action.stop_all",
-            GlobalAction::TapTempo => "action.tap",
-            GlobalAction::NextPage => "action.next_page",
-            GlobalAction::PrevPage => "action.prev_page",
-            GlobalAction::GrandMasterUp => "action.gm_up",
-            GlobalAction::GrandMasterDown => "action.gm_down",
+            Blackout => "action.blackout",
+            StopAll => "action.stop_all",
+            TapTempo => "action.tap",
+            NextPage => "action.next_page",
+            PrevPage => "action.prev_page",
+            GrandMasterUp => "action.gm_up",
+            GrandMasterDown => "action.gm_down",
+            GrandMasterFull => "action.gm_full",
+            GrandMasterOff => "action.gm_off",
+            BpmUp => "action.bpm_up",
+            BpmDown => "action.bpm_down",
+            StopLast => "action.stop_last",
+            ReleaseDesk => "action.release_desk",
+            ToggleEdit => "action.toggle_edit",
+            Page1 => "action.page1",
+            Page2 => "action.page2",
+            Page3 => "action.page3",
+            Page4 => "action.page4",
+            Page5 => "action.page5",
+            TabFixtures => "action.tab_fixtures",
+            TabFunctions => "action.tab_functions",
+            TabConsole => "action.tab_console",
+            TabDesk => "action.tab_desk",
+            TabIo => "action.tab_io",
+            TabMonitor => "action.tab_monitor",
+            Fullscreen => "action.fullscreen",
         }
     }
+}
+
+pub fn default_hotkeys() -> Vec<GlobalHotkey> {
+    let k = |action: GlobalAction, key: egui::Key, ctrl: bool, shift: bool, alt: bool| GlobalHotkey {
+        action,
+        hotkey: Hotkey { key: key.name().into(), ctrl, shift, alt },
+    };
+    use egui::Key as K;
+    use GlobalAction::*;
+    vec![
+        k(Blackout, K::B, true, false, false),
+        k(StopAll, K::Escape, false, true, false),
+        k(StopLast, K::Backspace, true, false, false),
+        k(TapTempo, K::T, true, false, false),
+        k(BpmUp, K::ArrowUp, false, false, true),
+        k(BpmDown, K::ArrowDown, false, false, true),
+        k(GrandMasterUp, K::ArrowUp, true, false, false),
+        k(GrandMasterDown, K::ArrowDown, true, false, false),
+        k(GrandMasterFull, K::Home, true, false, false),
+        k(GrandMasterOff, K::End, true, false, false),
+        k(ReleaseDesk, K::R, true, false, false),
+        k(NextPage, K::PageDown, false, false, false),
+        k(PrevPage, K::PageUp, false, false, false),
+        k(Page1, K::Num1, true, false, false),
+        k(Page2, K::Num2, true, false, false),
+        k(Page3, K::Num3, true, false, false),
+        k(Page4, K::Num4, true, false, false),
+        k(Page5, K::Num5, true, false, false),
+        k(ToggleEdit, K::E, true, false, false),
+        k(TabFixtures, K::F2, false, false, false),
+        k(TabFunctions, K::F3, false, false, false),
+        k(TabConsole, K::F4, false, false, false),
+        k(TabDesk, K::F5, false, false, false),
+        k(TabIo, K::F6, false, false, false),
+        k(TabMonitor, K::F7, false, false, false),
+        k(Fullscreen, K::F11, false, false, false),
+    ]
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -710,13 +952,7 @@ impl Default for Project {
             fixtures: Vec::new(),
             functions: Vec::new(),
             console: VirtualConsole::default(),
-            hotkeys: vec![
-                GlobalHotkey { action: GlobalAction::Blackout, hotkey: Hotkey { key: "B".into(), ctrl: true, ..Default::default() } },
-                GlobalHotkey { action: GlobalAction::StopAll, hotkey: Hotkey { key: "Escape".into(), shift: true, ..Default::default() } },
-                GlobalHotkey { action: GlobalAction::TapTempo, hotkey: Hotkey { key: "T".into(), ctrl: true, ..Default::default() } },
-                GlobalHotkey { action: GlobalAction::NextPage, hotkey: Hotkey { key: "PageDown".into(), ..Default::default() } },
-                GlobalHotkey { action: GlobalAction::PrevPage, hotkey: Hotkey { key: "PageUp".into(), ..Default::default() } },
-            ],
+            hotkeys: default_hotkeys(),
             bpm: 128.0,
             next_id: 1,
         }

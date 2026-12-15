@@ -86,9 +86,9 @@ fn inline(text: &str, size: f32, color: Color32) -> LayoutJob {
             return;
         }
         let fmt = if code {
-            TextFormat { font_id: FontId::monospace(size - 1.0), color: theme::ACCENT, background: theme::BG, ..Default::default() }
+            TextFormat { font_id: FontId::monospace(size - 1.0), color: theme::ACCENT(), background: theme::BG(), ..Default::default() }
         } else {
-            TextFormat { font_id: FontId::proportional(size), color: if bold { Color32::WHITE } else { color }, ..Default::default() }
+            TextFormat { font_id: FontId::proportional(size), color: if bold { theme::STRONG() } else { color }, ..Default::default() }
         };
         job.append(s, 0.0, fmt);
     };
@@ -157,8 +157,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let full = ui.max_rect();
     let nav = egui::Rect::from_min_size(full.min, egui::vec2(280.0, full.height()));
     let body = egui::Rect::from_min_max(egui::pos2(nav.right() + 1.0, full.top()), full.max);
-    ui.painter().rect_filled(nav, egui::CornerRadius { sw: 3, ..Default::default() }, theme::BG.lerp_to_gamma(theme::PANEL, 0.5));
-    ui.painter().line_segment([nav.right_top(), nav.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE));
+    ui.painter().rect_filled(nav, egui::CornerRadius { sw: 3, ..Default::default() }, theme::BG().lerp_to_gamma(theme::PANEL(), 0.5));
+    ui.painter().line_segment([nav.right_top(), nav.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE()));
     let current = app.hb.current;
     ui.scope_builder(egui::UiBuilder::new().max_rect(nav.shrink2(egui::vec2(0.0, 10.0))), |ui| {
         ui.horizontal(|ui| {
@@ -207,10 +207,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             _ => 14.5,
                         };
                         let text = if numbers[i].is_empty() { s.clone() } else { format!("{}   {}", numbers[i], s) };
-                        let r = ui.add(egui::Label::new(RichText::new(text).size(size).strong().color(Color32::WHITE)).wrap());
+                        let r = ui.add(egui::Label::new(RichText::new(text).size(size).strong().color(theme::STRONG())).wrap());
                         if *l <= 2 {
                             let (line, _) = ui.allocate_exact_size(egui::vec2(text_w, 1.0), egui::Sense::hover());
-                            ui.painter().rect_filled(line, egui::CornerRadius::ZERO, theme::LINE);
+                            ui.painter().rect_filled(line, egui::CornerRadius::ZERO, theme::LINE());
                         }
                         ui.add_space(4.0);
                         if *l >= 2 && r.rect.top() <= top {
@@ -219,34 +219,34 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         r
                     }
                     Block::Para(s) => {
-                        let r = ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT)).wrap());
+                        let r = ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT())).wrap());
                         ui.add_space(4.0);
                         r
                     }
                     Block::Bullet(s) => {
                         ui.horizontal_top(|ui| {
                             ui.add_space(6.0);
-                            ui.label(RichText::new("–").color(theme::DIM));
-                            ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT)).wrap());
+                            ui.label(RichText::new("–").color(theme::DIM()));
+                            ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT())).wrap());
                         })
                         .response
                     }
                     Block::Numbered(n, s) => {
                         ui.horizontal_top(|ui| {
                             ui.add_space(6.0);
-                            ui.label(RichText::new(format!("{n}.")).monospace().color(theme::ACCENT));
-                            ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT)).wrap());
+                            ui.label(RichText::new(format!("{n}.")).monospace().color(theme::ACCENT()));
+                            ui.add(egui::Label::new(inline(s, 13.5, theme::TEXT())).wrap());
                         })
                         .response
                     }
                     Block::Code(s) => {
                         egui::Frame::new()
-                            .fill(theme::BG)
-                            .stroke(egui::Stroke::new(1.0_f32, theme::LINE))
+                            .fill(theme::BG())
+                            .stroke(egui::Stroke::new(1.0_f32, theme::LINE()))
                             .corner_radius(theme::R)
                             .inner_margin(egui::Margin::same(8))
                             .show(ui, |ui| {
-                                ui.label(RichText::new(s).monospace().color(theme::TEXT));
+                                ui.label(RichText::new(s).monospace().color(theme::TEXT()));
                             })
                             .response
                     }

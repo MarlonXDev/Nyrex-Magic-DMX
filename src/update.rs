@@ -35,6 +35,7 @@ pub enum State {
 #[derive(Clone)]
 pub struct Updater {
     pub state: Arc<Mutex<State>>,
+    etag: Arc<Mutex<Option<String>>>,
 }
 
 pub fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
@@ -77,7 +78,7 @@ pub fn release_from_json(v: &serde_json::Value) -> Option<Release> {
 
 impl Updater {
     pub fn new() -> Self {
-        Self { state: Arc::new(Mutex::new(State::Idle)) }
+        Self { state: Arc::new(Mutex::new(State::Idle)), etag: Arc::new(Mutex::new(None)) }
     }
 
     pub fn get(&self) -> State {
@@ -102,15 +103,53 @@ impl Updater {
     }
 
     pub fn check(&self) {
-        if matches!(self.get(), State::Checking | State::Downloading { .. } | State::Ready { .. } | State::Installing) {
+        self.check_inner(false);
+    }
+
+    pub fn check_quiet(&self) {
+        self.check_inner(true);
+    }
+
+    fn check_inner(&self, quiet: bool) {
+        let before = self.get();
+        if matches!(before, State::Checking | State::Downloading { .. } | State::Ready { .. } | State::Installing) {
             return;
         }
-        self.set(State::Checking);
+        if quiet && matches!(before, State::Available(_)) {
+            return;
+        }
+        if !quiet {
+            self.set(State::Checking);
+        }
         let me = self.clone();
         std::thread::spawn(move || {
             let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-            let res = agent().get(&url).set("User-Agent", AGENT).set("Accept", "application/vnd.github+json").call();
+            let mut req = agent().get(&url).set("User-Agent", AGENT).set("Accept", "application/vnd.github+json");
+            let tag = me.etag.lock().ok().and_then(|e| e.clone());
+            if let Some(tag) = &tag {
+                req = req.set("If-None-Match", tag);
+            }
+            let res = req.call();
+            if let Ok(r) = &res {
+                if r.status() == 304 {
+                    if !matches!(me.get(), State::Available(_)) {
+                        me.set(State::UpToDate);
+                    }
+                    return;
+                }
+                if let Some(e) = r.header("ETag") {
+                    if let Ok(mut g) = me.etag.lock() {
+                        *g = Some(e.to_string());
+                    }
+                }
+            }
             match res {
+                Err(ureq::Error::Status(304, _)) => {
+                    if !matches!(me.get(), State::Available(_)) {
+                        me.set(State::UpToDate);
+                    }
+                }
+                Err(e) if quiet => diag::info(Category::Update, format!("background update check failed: {e}")),
                 Ok(r) => match r.into_json::<serde_json::Value>() {
                     Ok(v) => match release_from_json(&v) {
                         Some(rel) if is_newer(&rel.version, VERSION) => {

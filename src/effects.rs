@@ -182,6 +182,113 @@ pub fn sample(p: &EffectParams, phase: f64, index: usize, count: usize) -> Sampl
             s.pan = Some(cx + size * spread * open);
             s.tilt = Some(cy);
         }
+        EffectKind::Heartbeat => {
+            let g = |c: f64, w: f64| (-((x - c) / w).powi(2)).exp();
+            s.intensity = Some((g(0.08, 0.035) + 0.65 * g(0.26, 0.045)).min(1.0) as f32);
+        }
+        EffectKind::RandomStrobe => {
+            let step = (phase * 8.0).floor() as i64 as u64;
+            let lit = hash(seed * 41, step) < p.width.clamp(0.05, 1.0) && fract(phase * 8.0) < 0.35;
+            s.intensity = Some(if lit { 1.0 } else { 0.0 });
+        }
+        EffectKind::Alternate => {
+            let half = fract(phase) < 0.5;
+            s.rgb = Some(if (i % 2 == 0) == half { col(p.color_a) } else { col(p.color_b) });
+        }
+        EffectKind::ColorSparkle => {
+            let step = (phase * 4.0).floor() as i64;
+            let local = fract(phase * 4.0) as f32;
+            let lit = hash(seed * 53, step as u64) < p.width.clamp(0.02, 1.0);
+            let k = if lit { (1.0 - local).powf(2.0) } else { 0.0 };
+            s.rgb = Some(mix(col(p.color_b), col(p.color_a), k));
+        }
+        EffectKind::Ballyhoo => {
+            let a = TAU * x;
+            let dir = if i % 2 == 0 { 1.0 } else { -1.0 };
+            s.pan = Some(cx + size * dir * a.sin() as f32);
+            s.tilt = Some(cy + size * 0.8 * (2.0 * a + 1.3).sin() as f32);
+        }
+        EffectKind::Wave => {
+            s.pan = Some(cx);
+            s.tilt = Some(cy + size * (TAU * x).sin() as f32);
+        }
+        EffectKind::PanSweep => {
+            s.pan = Some(cx + size * -(std::f64::consts::PI * tri(x)).cos() as f32);
+            s.tilt = Some(cy);
+        }
+        EffectKind::TiltSweep => {
+            s.pan = Some(cx);
+            s.tilt = Some(cy + size * -(std::f64::consts::PI * tri(x)).cos() as f32);
+        }
+        EffectKind::Spiral => {
+            let a = TAU * fract(phase * 3.0 - off);
+            let r = size * (0.15 + 0.85 * tri(x)) as f32;
+            s.pan = Some(cx + r * a.cos() as f32);
+            s.tilt = Some(cy + r * a.sin() as f32);
+        }
+        EffectKind::Cross => {
+            let k = -(std::f64::consts::PI * tri(x)).cos() as f32;
+            let dir = if i % 2 == 0 { 1.0 } else { -1.0 };
+            s.pan = Some(cx + size * k);
+            s.tilt = Some(cy + size * k * dir);
+        }
+        EffectKind::Pendulum => {
+            let a = TAU * x;
+            s.pan = Some(cx + size * a.sin() as f32);
+            s.tilt = Some(cy - size * 0.4 * (2.0 * a).cos() as f32);
+        }
+        EffectKind::Flower => {
+            let a = TAU * x;
+            let r = size * (3.0 * a).cos() as f32;
+            s.pan = Some(cx + r * a.cos() as f32);
+            s.tilt = Some(cy + r * a.sin() as f32);
+        }
+        EffectKind::Triangle | EffectKind::Star => {
+            let pts: Vec<(f32, f32)> = if p.kind == EffectKind::Triangle {
+                (0..3)
+                    .map(|k| {
+                        let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::TAU / 3.0;
+                        (a.cos(), a.sin())
+                    })
+                    .collect()
+            } else {
+                (0..10)
+                    .map(|k| {
+                        let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::PI / 5.0;
+                        let r = if k % 2 == 0 { 1.0 } else { 0.4 };
+                        (r * a.cos(), r * a.sin())
+                    })
+                    .collect()
+            };
+            let m = pts.len();
+            let q = x * m as f64;
+            let k = (q as usize).min(m - 1);
+            let f = fract(q) as f32;
+            let (a, b) = (pts[k], pts[(k + 1) % m]);
+            s.pan = Some(cx + size * (a.0 + (b.0 - a.0) * f));
+            s.tilt = Some(cy + size * (a.1 + (b.1 - a.1) * f));
+        }
+        EffectKind::Lissajous => {
+            let a = TAU * x;
+            s.pan = Some(cx + size * (3.0 * a).sin() as f32);
+            s.tilt = Some(cy + size * (2.0 * a).sin() as f32);
+        }
+        EffectKind::Scissor => {
+            let dir = if i % 2 == 0 { 1.0 } else { -1.0 };
+            s.pan = Some(cx + size * dir * (TAU * fract(phase)).sin() as f32);
+            s.tilt = Some(cy);
+        }
+        EffectKind::TiltFan => {
+            let spread = if n > 1 { index as f32 / (n - 1) as f32 * 2.0 - 1.0 } else { 0.0 };
+            let open = (TAU * fract(phase)).sin() as f32;
+            s.pan = Some(cx);
+            s.tilt = Some(cy + size * spread * open);
+        }
+        EffectKind::Bounce => {
+            let h = (std::f64::consts::PI * x).sin().abs() as f32;
+            s.pan = Some(cx);
+            s.tilt = Some(cy + size * (1.0 - 2.0 * h));
+        }
         EffectKind::RandomMove => {
             s.pan = Some(cx + size * (smooth_noise(seed * 101, phase * 2.0) * 2.0 - 1.0));
             s.tilt = Some(cy + size * (smooth_noise(seed * 211, phase * 2.0 + 0.5) * 2.0 - 1.0));

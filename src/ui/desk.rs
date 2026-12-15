@@ -11,7 +11,7 @@ pub struct State {
 
 const STEP: f32 = 52.0;
 const STRIP: f32 = 48.0;
-const BAND: f32 = 38.0;
+const BAND: f32 = 30.0;
 
 struct ChannelInfo {
     fixture: String,
@@ -21,14 +21,14 @@ struct ChannelInfo {
 }
 
 fn truncate(p: &egui::Painter, text: &str, font: FontId, width: f32) -> String {
-    if p.layout_no_wrap(text.to_string(), font.clone(), Color32::WHITE).size().x <= width {
+    if p.layout_no_wrap(text.to_string(), font.clone(), theme::STRONG()).size().x <= width {
         return text.to_string();
     }
     let mut s: String = text.to_string();
     while !s.is_empty() {
         s.pop();
         let candidate = format!("{s}…");
-        if p.layout_no_wrap(candidate.clone(), font.clone(), Color32::WHITE).size().x <= width {
+        if p.layout_no_wrap(candidate.clone(), font.clone(), theme::STRONG()).size().x <= width {
             return candidate;
         }
     }
@@ -49,7 +49,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         ui.separator();
-        ui.label(RichText::new(t("desk.goto")).color(theme::DIM));
+        ui.label(RichText::new(t("desk.goto")).color(theme::DIM()));
         if app.desk.goto == 0 {
             app.desk.goto = 1;
         }
@@ -73,7 +73,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         theme::hint(ui, &t("desk.hint"));
         let used = app.engine.with(|e| (0..512).filter(|c| e.programmer(u, *c).is_some()).count());
         if used > 0 {
-            ui.label(RichText::new(tf("desk.active", &[("n", used.to_string())])).color(theme::ACCENT));
+            ui.label(RichText::new(tf("desk.active", &[("n", used.to_string())])).color(theme::ACCENT()));
         }
     });
     ui.add_space(6.0);
@@ -111,30 +111,64 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let last = (((viewport.max.x / STEP).ceil()) as usize).min(512);
         let p = ui.painter().clone();
         let band_bottom = origin.y + BAND;
-        for (start, end, name) in &fixtures {
+        let bottom = origin.y + full.height();
+        let mut frames = Vec::new();
+        for (k, (start, end, name)) in fixtures.iter().enumerate() {
             if *end <= first || *start >= last {
                 continue;
             }
-            let x0 = origin.x + *start as f32 * STEP + 2.0;
-            let x1 = origin.x + *end as f32 * STEP - (STEP - STRIP) - 2.0;
+            let x0 = origin.x + *start as f32 * STEP - 2.0;
+            let x1 = origin.x + *end as f32 * STEP - (STEP - STRIP) + 2.0;
             let active = (*start..*end).any(|c| prog[c].is_some());
-            let col = if active { theme::ACCENT } else { Color32::from_rgb(150, 150, 158) };
-            let y = band_bottom - 9.0;
-            p.line_segment([Pos2::new(x0, y), Pos2::new(x1, y)], Stroke::new(1.5_f32, col));
-            p.line_segment([Pos2::new(x0, y), Pos2::new(x0, band_bottom - 2.0)], Stroke::new(1.5_f32, col));
-            p.line_segment([Pos2::new(x1, y), Pos2::new(x1, band_bottom - 2.0)], Stroke::new(1.5_f32, col));
-            let font = FontId::proportional(11.5);
-            let label = truncate(&p, name, font.clone(), (x1 - x0 - 4.0).max(10.0));
-            let vis_l = x0.max(origin.x + viewport.min.x + 4.0);
-            let vis_r = x1.min(origin.x + viewport.max.x - 4.0);
-            let cx = if vis_r > vis_l { (vis_l + vis_r) / 2.0 } else { (x0 + x1) / 2.0 };
-            let galley = p.layout_no_wrap(label, font, if active { theme::ACCENT } else { theme::TEXT });
-            let gx = (cx - galley.size().x / 2.0).clamp(x0, (x1 - galley.size().x).max(x0));
-            p.galley(Pos2::new(gx, y - 4.0 - galley.size().y), galley, theme::TEXT);
+            let body = Rect::from_min_max(Pos2::new(x0, origin.y + 4.0), Pos2::new(x1, bottom));
+            p.rect_filled(body, CornerRadius::same(3), if k % 2 == 0 { theme::n(36, 36, 40) } else { theme::n(30, 30, 34) });
+            let head = Rect::from_min_max(Pos2::new(x0, origin.y + 4.0), Pos2::new(x1, band_bottom - 4.0));
+            p.rect_filled(
+                head,
+                CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 },
+                if active { theme::ACCENT_DIM() } else { theme::n(48, 48, 54) },
+            );
+            let col = if active { theme::ACCENT() } else { theme::n(150, 150, 160) };
+            let range = if end - start > 1 { format!("{}–{}", start + 1, end) } else { (start + 1).to_string() };
+            let rfont = FontId::monospace(10.5);
+            let rw = p.layout_no_wrap(range.clone(), rfont.clone(), theme::DIM()).size().x;
+            let font = FontId::proportional(12.0);
+            let room = (x1 - x0 - 14.0 - if x1 - x0 > rw + 60.0 { rw + 8.0 } else { 0.0 }).max(10.0);
+            let label = truncate(&p, name, font.clone(), room);
+            let vis_l = (x0 + 7.0).max(origin.x + viewport.min.x + 6.0);
+            p.text(
+                Pos2::new(vis_l.min(x1 - 20.0), head.center().y),
+                Align2::LEFT_CENTER,
+                label,
+                font,
+                if active { theme::STRONG() } else { theme::TEXT() },
+            );
+            if x1 - x0 > rw + 60.0 {
+                p.text(
+                    Pos2::new(x1 - 7.0, head.center().y),
+                    Align2::RIGHT_CENTER,
+                    range,
+                    rfont,
+                    if active { theme::ACCENT() } else { theme::DIM() },
+                );
+            }
+            frames.push((body, col, active));
         }
         for c in first..last {
             let strip = Rect::from_min_size(Pos2::new(origin.x + c as f32 * STEP, band_bottom), Vec2::new(STRIP, full.height() - BAND));
             strip_ui(app, ui, &p, u, c, strip, out[c], prog[c], info[c].as_ref());
+        }
+        for (body, col, active) in frames {
+            p.rect_stroke(
+                body,
+                CornerRadius::same(3),
+                Stroke::new(if active { 1.5_f32 } else { 1.0_f32 }, col.gamma_multiply(0.7)),
+                StrokeKind::Outside,
+            );
+            p.line_segment(
+                [Pos2::new(body.right() + 1.0, body.top()), Pos2::new(body.right() + 1.0, body.bottom())],
+                Stroke::new(2.0_f32, col),
+            );
         }
     });
 }
@@ -152,19 +186,19 @@ fn strip_ui(
     info: Option<&ChannelInfo>,
 ) {
     let over = prog.is_some();
-    p.rect_filled(strip, theme::R, if over { theme::CARD_HI } else { theme::CARD });
-    p.rect_stroke(strip, theme::R, Stroke::new(1.0_f32, if over { theme::ACCENT } else { theme::LINE }), StrokeKind::Inside);
-    let kind = info.map(|i| theme::rgb(i.color)).unwrap_or(theme::LINE);
+    p.rect_filled(strip, theme::R, if over { theme::CARD_HI() } else { theme::CARD() });
+    p.rect_stroke(strip, theme::R, Stroke::new(1.0_f32, if over { theme::ACCENT() } else { theme::LINE() }), StrokeKind::Inside);
+    let kind = info.map(|i| theme::rgb(i.color)).unwrap_or(theme::LINE());
     p.rect_filled(Rect::from_min_size(strip.min + Vec2::new(1.0, 1.0), Vec2::new(strip.width() - 2.0, 3.0)), CornerRadius::ZERO, kind);
     p.text(
         Pos2::new(strip.center().x, strip.top() + 8.0),
         Align2::CENTER_TOP,
         (c + 1).to_string(),
         FontId::monospace(12.0),
-        if over { Color32::WHITE } else { theme::TEXT },
+        if over { theme::STRONG() } else { theme::TEXT() },
     );
     let short = info.map(|i| truncate(p, &i.channel, FontId::proportional(10.0), strip.width() - 6.0)).unwrap_or_default();
-    p.text(Pos2::new(strip.center().x, strip.top() + 24.0), Align2::CENTER_TOP, short, FontId::proportional(10.0), theme::DIM);
+    p.text(Pos2::new(strip.center().x, strip.top() + 24.0), Align2::CENTER_TOP, short, FontId::proportional(10.0), theme::DIM());
     let track =
         Rect::from_min_max(Pos2::new(strip.center().x - 3.0, strip.top() + 50.0), Pos2::new(strip.center().x + 9.0, strip.bottom() - 40.0));
     for k in 0..=10 {
@@ -172,54 +206,54 @@ fn strip_ui(
         let len = if k % 5 == 0 { 8.0 } else { 4.0 };
         p.line_segment(
             [Pos2::new(track.left() - 4.0 - len, y), Pos2::new(track.left() - 4.0, y)],
-            Stroke::new(1.0_f32, Color32::from_rgb(72, 72, 78)),
+            Stroke::new(1.0_f32, theme::n(72, 72, 78)),
         );
     }
-    p.rect_filled(track, CornerRadius::same(1), Color32::from_rgb(10, 10, 11));
-    p.rect_stroke(track, CornerRadius::same(1), Stroke::new(1.0_f32, Color32::from_rgb(58, 58, 64)), StrokeKind::Outside);
+    p.rect_filled(track, CornerRadius::same(1), theme::n(10, 10, 11));
+    p.rect_stroke(track, CornerRadius::same(1), Stroke::new(1.0_f32, theme::n(58, 58, 64)), StrokeKind::Outside);
     let fo = out as f32 / 255.0;
     let fill = Rect::from_min_max(
         Pos2::new(track.left() + 3.0, track.bottom() - (track.height() - 2.0) * fo - 1.0),
         Pos2::new(track.right() - 3.0, track.bottom() - 1.0),
     );
     if out > 0 {
-        p.rect_filled(fill, CornerRadius::ZERO, if over { theme::ACCENT } else { Color32::from_rgb(120, 120, 128) });
+        p.rect_filled(fill, CornerRadius::ZERO, if over { theme::ACCENT() } else { theme::n(120, 120, 128) });
     }
     let val = prog.unwrap_or(out);
     let cy = track.bottom() - track.height() * val as f32 / 255.0;
     let cap = Rect::from_center_size(Pos2::new(track.center().x - 3.0, cy), Vec2::new(36.0, 18.0));
     p.rect_filled(cap.translate(Vec2::new(0.0, 2.0)), CornerRadius::same(2), Color32::from_black_alpha(120));
-    p.rect_filled(cap, CornerRadius::same(2), Color32::from_rgb(58, 58, 64));
+    p.rect_filled(cap, CornerRadius::same(2), theme::n(58, 58, 64));
     p.rect_filled(
         Rect::from_min_max(cap.min, Pos2::new(cap.right(), cap.center().y)),
         CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 },
-        Color32::from_rgb(78, 78, 86),
+        theme::n(78, 78, 86),
     );
     p.line_segment(
         [Pos2::new(cap.left() + 4.0, cy), Pos2::new(cap.right() - 4.0, cy)],
-        Stroke::new(2.0_f32, if over { theme::ACCENT } else { Color32::from_rgb(220, 220, 226) }),
+        Stroke::new(2.0_f32, if over { theme::ACCENT() } else { theme::n(220, 220, 226) }),
     );
     for dy in [-5.0, 5.0] {
         p.line_segment(
             [Pos2::new(cap.left() + 8.0, cy + dy), Pos2::new(cap.right() - 8.0, cy + dy)],
-            Stroke::new(1.0_f32, Color32::from_rgb(40, 40, 44)),
+            Stroke::new(1.0_f32, theme::n(40, 40, 44)),
         );
     }
     p.rect_stroke(
         cap,
         CornerRadius::same(2),
-        Stroke::new(1.0_f32, if over { theme::ACCENT } else { Color32::from_rgb(24, 24, 26) }),
+        Stroke::new(1.0_f32, if over { theme::ACCENT() } else { theme::n(24, 24, 26) }),
         StrokeKind::Inside,
     );
     let vbox = Rect::from_center_size(Pos2::new(strip.center().x, strip.bottom() - 18.0), Vec2::new(38.0, 20.0));
-    p.rect_filled(vbox, theme::R, theme::BG);
-    p.rect_stroke(vbox, theme::R, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Inside);
+    p.rect_filled(vbox, theme::R, theme::BG());
+    p.rect_stroke(vbox, theme::R, Stroke::new(1.0_f32, theme::LINE()), StrokeKind::Inside);
     p.text(
         vbox.center(),
         Align2::CENTER_CENTER,
         format!("{val:>3}"),
         FontId::monospace(12.0),
-        if over { theme::ACCENT } else { theme::TEXT },
+        if over { theme::ACCENT() } else { theme::TEXT() },
     );
     let resp = ui.interact(strip, egui::Id::new(("desk", u, c)), Sense::click_and_drag());
     if resp.double_clicked() {
@@ -252,20 +286,20 @@ fn strip_ui(
         ui.set_max_width(320.0);
         match info {
             Some(i) => {
-                ui.label(RichText::new(format!("{} – {}", i.fixture, i.channel)).strong().color(Color32::WHITE));
+                ui.label(RichText::new(format!("{} – {}", i.fixture, i.channel)).strong().color(theme::STRONG()));
                 if let Some(cap) = i.caps.iter().find(|k| (k.0..=k.1).contains(&val)) {
-                    ui.label(RichText::new(format!("{}–{}  {}", cap.0, cap.1, cap.2)).color(theme::ACCENT));
+                    ui.label(RichText::new(format!("{}–{}  {}", cap.0, cap.1, cap.2)).color(theme::ACCENT()));
                 }
             }
             None => {
-                ui.label(RichText::new(tf("desk.channel", &[("c", (c + 1).to_string())])).strong().color(Color32::WHITE));
+                ui.label(RichText::new(tf("desk.channel", &[("c", (c + 1).to_string())])).strong().color(theme::STRONG()));
             }
         }
         ui.label(
             RichText::new(tf("desk.values", &[("o", out.to_string()), ("p", prog.map(|v| v.to_string()).unwrap_or_else(|| "–".into()))]))
                 .monospace()
-                .color(theme::TEXT),
+                .color(theme::TEXT()),
         );
-        ui.label(RichText::new(t("desk.tip")).color(theme::DIM));
+        ui.label(RichText::new(t("desk.tip")).color(theme::DIM()));
     });
 }

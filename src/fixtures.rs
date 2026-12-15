@@ -100,6 +100,35 @@ impl ChannelKind {
         }
     }
 
+    pub fn short(self) -> &'static str {
+        match self {
+            ChannelKind::Dimmer => "DIM",
+            ChannelKind::Red => "R",
+            ChannelKind::Green => "G",
+            ChannelKind::Blue => "B",
+            ChannelKind::White => "W",
+            ChannelKind::Amber => "A",
+            ChannelKind::Uv => "UV",
+            ChannelKind::Lime => "L",
+            ChannelKind::Cyan => "C",
+            ChannelKind::Magenta => "M",
+            ChannelKind::Yellow => "Y",
+            ChannelKind::Pan => "PAN",
+            ChannelKind::PanFine => "PAN F",
+            ChannelKind::Tilt => "TILT",
+            ChannelKind::TiltFine => "TILT F",
+            ChannelKind::Speed => "SPD",
+            ChannelKind::Shutter => "STRB",
+            ChannelKind::ColorWheel => "CW",
+            ChannelKind::Gobo => "GOBO",
+            ChannelKind::Prism => "PRSM",
+            ChannelKind::Beam => "BEAM",
+            ChannelKind::Effect => "FX",
+            ChannelKind::Maintenance => "CTRL",
+            ChannelKind::Generic => "",
+        }
+    }
+
     pub fn color(self) -> [u8; 3] {
         match self {
             ChannelKind::Dimmer => [230, 230, 230],
@@ -356,6 +385,9 @@ pub fn builtin_library() -> Vec<FixtureDef> {
             modes: vec![FixtureMode { name: format!("{n} Channel"), channels: chans }],
             source: "builtin".into(),
         });
+    }
+    for d in v.iter_mut().filter(|d| d.kind == "VRChat") {
+        d.manufacturer = "VRSL".into();
     }
     v
 }

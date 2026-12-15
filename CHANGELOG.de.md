@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0] - 2026-12-15
+- Neu: MIDI-Controller: Geräte unter Einstellungen > Controller einschalten, Pads und Fader an Konsolen-Widgets anlernen, Pads leuchten, solange ihre Funktion läuft
+- Neu: Presets für die Virtual Console: fertige Reihen für Helligkeit, Farben, Positionen, Movements und Effekte oder eine ganze Preset-Seite, mit kurzer Erklärung beim ersten Mal
+- Neu: Preset-Widget, das mit einem Klick Helligkeit, Farbe oder Position für gewählte Fixtures setzt
+- Neu: 18 neue Effekte, darunter Ballyhoo, Tilt-Welle, Pan- und Tilt-Schwenk, Spirale, Kreuz, Pendel, Blume, Stern, Schere, Hüpfen, Herzschlag, Zufalls-Strobo und Farb-Funkeln
+- Neu: Effekt-Vorlagen mit über 30 fertigen Effekten, die die passenden Fixtures der Show nutzen
+- Neu: Designs Hell, Dunkel und Midnight unter Einstellungen > Allgemein
+- Neu: Update-Leiste oben, wenn eine neue Version da ist, wahlweise leise Prüfung alle 15 Minuten im laufenden Betrieb
+- Neu: 19 weitere Hotkey-Aktionen (BPM, Grand Master, zuletzt Gestartetes stoppen, Konsolen-Seiten, Tabs, Bearbeiten, Vollbild und mehr) und ein Knopf für die Standard-Hotkeys
+- Neu: Seite Über in den Einstellungen mit Autor, Lizenz, Links und genutzten Bibliotheken
+- Neu: Favoriten in der Fixture-Bibliothek
+- Neu: Monitor zeigt Fixture-Kategorien, eine Legende für die Kanaltypen und eine neue Listen-Ansicht
+- Änderung: Fenster Fixture hinzufügen ist größer, Hersteller sind gruppiert und zugeklappt, bis man sie öffnet
+- Änderung: Simple Desk rahmt jedes Fixture mit Name, Kanalbereich und einem Strich am Ende ein
+- Änderung: Seite Ein- / Ausgänge neu gestaltet; Netzwerkadapter erscheinen mit Namen, Adressen sind ausgeblendet, außer man schaltet sie ein
+- Änderung: Ein zweiter Start holt das offene Fenster nach vorne, per Doppelklick geöffnete Shows öffnen sich darin
+- Fix: Knöpfe und Felder wurden hell gezeichnet, wenn Windows im hellen Modus läuft
+- Fix: Einträge unter File und Help wurden beim Drüberfahren nicht markiert, und das offene Menü folgte der Maus nicht
+- Fix: VRSL-Fixtures konnten doppelt in der Fixture-Liste stehen
+- Fix: Meldung „already running“ nach einem Update
+- Entfernt: Liste der Netzwerkadapter mit Adressen auf der Seite Ein- / Ausgänge
+
 ## [0.2.0] - 2026-12-15
 - Neu: Simple Desk zeigt alle 512 Kanäle eines Universums mit waagerechter Scrollleiste, echten Fadern und Sprung zu jedem Kanal
 - Neu: Klammern mit dem Fixture-Namen über den Desk-Kanälen, die zu einem Fixture gehören

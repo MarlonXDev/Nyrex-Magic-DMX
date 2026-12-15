@@ -1,6 +1,6 @@
 use super::{theme, App, HotkeyTarget};
 use crate::fixtures::ChannelKind;
-use crate::i18n::t;
+use crate::i18n::{t, tf};
 use crate::model::*;
 use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
 use std::collections::HashSet;
@@ -13,6 +13,7 @@ pub struct State {
     drag_start: Option<(u32, Vec2, Vec2)>,
     drag_accum: Vec2,
     rename: Option<String>,
+    pub preset_help: bool,
 }
 
 const PALETTE: [[u8; 3]; 12] = [
@@ -180,6 +181,7 @@ pub fn trigger(app: &mut App, id: u32, pressed: bool, value: Option<f32>) {
             apply_slider(app, id, nv);
         }
         WidgetKind::CueList { chaser: Some(c) } if pressed => app.engine.with(|s| s.step(c, 1)),
+        WidgetKind::Preset { fixtures, preset } if pressed => preset_press(app, id, &fixtures, preset),
         WidgetKind::ColorPicker { fixtures, color } if pressed => {
             let on = app.held.contains(&(id | 0x8000_0000));
             if on {
@@ -191,6 +193,337 @@ pub fn trigger(app: &mut App, id: u32, pressed: bool, value: Option<f32>) {
             }
         }
         _ => {}
+    }
+}
+
+const PRESET_ON: u32 = 0x8000_0000;
+const DIM_OPENED: u32 = 0x4000_0000;
+
+pub fn widget_active(app: &App, w: &Widget, running: &HashSet<u32>, blackout: bool) -> bool {
+    match &w.kind {
+        WidgetKind::Button { action, function } => match action {
+            ButtonAction::Toggle | ButtonAction::Flash => function.map(|f| running.contains(&f)).unwrap_or(false),
+            ButtonAction::Blackout => blackout,
+            _ => false,
+        },
+        WidgetKind::Preset { .. } => preset_active(app, w.id),
+        WidgetKind::ColorPicker { .. } => app.held.contains(&(w.id | 0x8000_0000)),
+        WidgetKind::Slider { value, .. } => *value > 0,
+        WidgetKind::CueList { chaser } => chaser.map(|c| running.contains(&c)).unwrap_or(false),
+        _ => false,
+    }
+}
+
+pub fn preset_active(app: &App, id: u32) -> bool {
+    app.held.contains(&(id | PRESET_ON))
+}
+
+fn dimmer_held(app: &App, fid: u32) -> bool {
+    let Some(f) = app.project.fixture(fid) else { return false };
+    let Some(i) = f.find(ChannelKind::Dimmer) else { return false };
+    match channel_addr(app, fid, i) {
+        Some((u, a)) => app.engine.with(|s| s.programmer(u, a).is_some()),
+        None => false,
+    }
+}
+
+fn preset_press(app: &mut App, id: u32, fixtures: &[u32], preset: PresetKind) {
+    if preset_active(app, id) {
+        app.held.remove(&(id | PRESET_ON));
+        release_preset(app, fixtures, preset);
+        return;
+    }
+    let others: Vec<u32> = app
+        .project
+        .console
+        .pages
+        .iter()
+        .flat_map(|p| p.widgets.iter())
+        .filter(|w| w.id != id)
+        .filter_map(|w| match &w.kind {
+            WidgetKind::Preset { fixtures: fl, preset: pk } if pk.group() == preset.group() && fl.iter().any(|f| fixtures.contains(f)) => {
+                Some(w.id)
+            }
+            _ => None,
+        })
+        .collect();
+    for o in others {
+        app.held.remove(&(o | PRESET_ON));
+    }
+    app.held.insert(id | PRESET_ON);
+    apply_preset(app, fixtures, preset);
+}
+
+fn apply_preset(app: &mut App, fixtures: &[u32], preset: PresetKind) {
+    match preset {
+        PresetKind::Level(v) => {
+            for f in fixtures {
+                set_kind(app, *f, ChannelKind::Dimmer, Some(v));
+                app.held.remove(&(f | DIM_OPENED));
+            }
+        }
+        PresetKind::Color(c) => {
+            for f in fixtures {
+                let (has_white, has_dim) =
+                    app.project.fixture(*f).map(|x| (x.has(ChannelKind::White), x.has(ChannelKind::Dimmer))).unwrap_or((false, false));
+                let white = c == [255, 255, 255] && has_white;
+                set_kind(app, *f, ChannelKind::Red, Some(if white { 0 } else { c[0] }));
+                set_kind(app, *f, ChannelKind::Green, Some(if white { 0 } else { c[1] }));
+                set_kind(app, *f, ChannelKind::Blue, Some(if white { 0 } else { c[2] }));
+                if has_white {
+                    set_kind(app, *f, ChannelKind::White, Some(if white { 255 } else { 0 }));
+                }
+                if has_dim && !dimmer_held(app, *f) {
+                    set_kind(app, *f, ChannelKind::Dimmer, Some(255));
+                    app.held.insert(f | DIM_OPENED);
+                }
+            }
+        }
+        PresetKind::Position(x, y) => apply_xy(app, fixtures, x, y),
+    }
+}
+
+fn release_preset(app: &mut App, fixtures: &[u32], preset: PresetKind) {
+    for f in fixtures {
+        match preset {
+            PresetKind::Level(_) => set_kind(app, *f, ChannelKind::Dimmer, None),
+            PresetKind::Color(_) => {
+                for k in [ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue, ChannelKind::White] {
+                    set_kind(app, *f, k, None);
+                }
+                if app.held.remove(&(f | DIM_OPENED)) {
+                    set_kind(app, *f, ChannelKind::Dimmer, None);
+                }
+            }
+            PresetKind::Position(..) => {
+                for k in [ChannelKind::Pan, ChannelKind::PanFine, ChannelKind::Tilt, ChannelKind::TiltFine] {
+                    set_kind(app, *f, k, None);
+                }
+            }
+        }
+    }
+}
+
+fn preset_need(p: &PresetKind) -> &'static [ChannelKind] {
+    match p {
+        PresetKind::Level(_) => &[ChannelKind::Dimmer],
+        PresetKind::Color(_) => &[ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue],
+        PresetKind::Position(..) => &[ChannelKind::Pan, ChannelKind::Tilt],
+    }
+}
+
+fn fixtures_for(app: &App, need: &[ChannelKind]) -> Vec<u32> {
+    app.project
+        .fixtures
+        .iter()
+        .filter(|f| if need.len() == 3 { need.iter().all(|k| f.has(*k)) } else { need.iter().any(|k| f.has(*k)) })
+        .map(|f| f.id)
+        .collect()
+}
+
+fn page_bottom(app: &App, page: usize) -> f32 {
+    app.project.console.pages[page].widgets.iter().map(|w| w.y + w.h).fold(0.0f32, f32::max)
+}
+
+fn push_widget(app: &mut App, page: usize, caption: String, rect: (f32, f32, f32, f32), color: Option<[u8; 3]>, kind: WidgetKind) {
+    let id = app.project.alloc_id();
+    app.project.console.pages[page].widgets.push(Widget {
+        id,
+        caption,
+        x: rect.0,
+        y: rect.1,
+        w: rect.2,
+        h: rect.3,
+        color,
+        hotkey: None,
+        input: None,
+        kind,
+    });
+}
+
+fn row_items(app: &mut App, page: usize, title: &str, items: Vec<(String, Option<[u8; 3]>, WidgetKind)>) {
+    let top = page_bottom(app, page);
+    let top = if top > 0.0 { snap(top + 20.0, 10.0) } else { 10.0 };
+    push_widget(app, page, title.to_string(), (10.0, top, 400.0, 26.0), None, WidgetKind::Label);
+    for (i, (cap, color, kind)) in items.into_iter().enumerate() {
+        let col = (i % 10) as f32;
+        let row = (i / 10) as f32;
+        push_widget(app, page, cap, (10.0 + col * 110.0, top + 32.0 + row * 66.0, 100.0, 56.0), color, kind);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PresetRow {
+    Intensity,
+    Colors,
+    Positions,
+    Movements,
+    Effects,
+    Page,
+}
+
+fn add_preset_row(app: &mut App, row: PresetRow) {
+    if row == PresetRow::Page {
+        let name = t("preset.page_name");
+        app.project.console.pages.push(ConsolePage { name, widgets: Vec::new() });
+        app.vc.page = app.project.console.pages.len() - 1;
+        for r in [PresetRow::Intensity, PresetRow::Colors, PresetRow::Positions, PresetRow::Movements, PresetRow::Effects] {
+            add_preset_row(app, r);
+        }
+        return;
+    }
+    let page = app.vc.page.min(app.project.console.pages.len() - 1);
+    match row {
+        PresetRow::Intensity => {
+            let fx = fixtures_for(app, &[ChannelKind::Dimmer]);
+            let items = [("100 %", 255u8), ("75 %", 191), ("50 %", 128), ("25 %", 64), ("10 %", 26), (t("preset.off").as_str(), 0)]
+                .iter()
+                .map(|(c, v)| (c.to_string(), None, WidgetKind::Preset { fixtures: fx.clone(), preset: PresetKind::Level(*v) }))
+                .collect();
+            row_items(app, page, &t("preset.row_intensity"), items);
+        }
+        PresetRow::Colors => {
+            let fx = fixtures_for(app, &[ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue]);
+            let list: [(&str, [u8; 3]); 12] = [
+                ("preset.red", [255, 0, 0]),
+                ("preset.orange", [255, 90, 0]),
+                ("preset.yellow", [255, 190, 0]),
+                ("preset.lime", [160, 255, 0]),
+                ("preset.green", [0, 255, 0]),
+                ("preset.cyan", [0, 230, 255]),
+                ("preset.light_blue", [0, 120, 255]),
+                ("preset.blue", [0, 0, 255]),
+                ("preset.purple", [120, 0, 255]),
+                ("preset.magenta", [255, 0, 200]),
+                ("preset.pink", [255, 60, 120]),
+                ("preset.white", [255, 255, 255]),
+            ];
+            let items = list
+                .iter()
+                .map(|(k, c)| (t(k), Some(*c), WidgetKind::Preset { fixtures: fx.clone(), preset: PresetKind::Color(*c) }))
+                .collect();
+            row_items(app, page, &t("preset.row_colors"), items);
+        }
+        PresetRow::Positions => {
+            let fx = fixtures_for(app, &[ChannelKind::Pan, ChannelKind::Tilt]);
+            let list: [(&str, f32, f32); 7] = [
+                ("preset.center", 0.5, 0.5),
+                ("preset.audience", 0.5, 0.3),
+                ("preset.floor", 0.5, 0.85),
+                ("preset.up", 0.5, 0.05),
+                ("preset.left", 0.25, 0.5),
+                ("preset.right", 0.75, 0.5),
+                ("preset.ceiling", 0.5, 0.0),
+            ];
+            let items = list
+                .iter()
+                .map(|(k, x, y)| (t(k), None, WidgetKind::Preset { fixtures: fx.clone(), preset: PresetKind::Position(*x, *y) }))
+                .collect();
+            row_items(app, page, &t("preset.row_positions"), items);
+        }
+        PresetRow::Movements | PresetRow::Effects => {
+            let keys: &[&str] = if row == PresetRow::Movements {
+                &[
+                    "tpl.ballyhoo",
+                    "tpl.slow_circle",
+                    "tpl.figure_eight",
+                    "tpl.audience_sweep",
+                    "tpl.tilt_wave",
+                    "tpl.fan",
+                    "tpl.crossing",
+                    "tpl.bounce",
+                    "tpl.flower",
+                    "tpl.search",
+                ]
+            } else {
+                &[
+                    "tpl.rainbow_wave",
+                    "tpl.chase",
+                    "tpl.strobe",
+                    "tpl.random_strobe",
+                    "tpl.sparkle",
+                    "tpl.police",
+                    "tpl.breathe",
+                    "tpl.red_blue",
+                    "tpl.fire",
+                    "tpl.lightning",
+                ]
+            };
+            let color = if row == PresetRow::Movements { [70, 110, 200] } else { [150, 70, 190] };
+            let mut items = Vec::new();
+            for k in keys {
+                if let Some(tp) = crate::templates::TEMPLATES.iter().find(|tp| tp.key == *k) {
+                    let fid = crate::templates::add_effect(&mut app.project, tp, t(tp.key));
+                    items.push((t(tp.key), Some(color), WidgetKind::Button { action: ButtonAction::Toggle, function: Some(fid) }));
+                }
+            }
+            let title = if row == PresetRow::Movements { t("preset.row_movements") } else { t("preset.row_effects") };
+            row_items(app, page, &title, items);
+        }
+        PresetRow::Page => {}
+    }
+}
+
+fn preset_menu(app: &mut App, ui: &mut egui::Ui) {
+    let mut pick = None;
+    ui.menu_button(t("preset.menu"), |ui| {
+        ui.set_min_width(300.0);
+        for (r, key) in [
+            (PresetRow::Intensity, "preset.add_intensity"),
+            (PresetRow::Colors, "preset.add_colors"),
+            (PresetRow::Positions, "preset.add_positions"),
+            (PresetRow::Movements, "preset.add_movements"),
+            (PresetRow::Effects, "preset.add_effects"),
+        ] {
+            if theme::menu_row(ui, &t(key), 290.0).clicked() {
+                pick = Some(r);
+                ui.close_menu();
+            }
+        }
+        ui.separator();
+        if theme::menu_row(ui, &t("preset.add_page"), 290.0).clicked() {
+            pick = Some(PresetRow::Page);
+            ui.close_menu();
+        }
+    })
+    .response
+    .on_hover_text(t("preset.menu_tip"));
+    if ui.small_button("?").on_hover_text(t("preset.help_title")).clicked() {
+        app.vc.preset_help = true;
+    }
+    if let Some(r) = pick {
+        add_preset_row(app, r);
+        app.touch();
+        if !app.settings.seen_preset_help {
+            app.vc.preset_help = true;
+        }
+    }
+}
+
+fn preset_help(app: &mut App, ctx: &egui::Context) {
+    if !app.vc.preset_help {
+        return;
+    }
+    let r = egui::Modal::new(egui::Id::new("preset_help")).show(ctx, |ui| {
+        ui.set_width(560.0);
+        ui.heading(t("preset.help_title"));
+        ui.add_space(6.0);
+        for (i, k) in ["preset.help_1", "preset.help_2", "preset.help_3", "preset.help_4", "preset.help_5"].iter().enumerate() {
+            ui.horizontal_top(|ui| {
+                ui.label(RichText::new(format!("{}", i + 1)).strong().color(theme::ACCENT()));
+                ui.add(egui::Label::new(t(k)).wrap());
+            });
+            ui.add_space(4.0);
+        }
+        ui.add_space(6.0);
+        ui.add(theme::primary(t("preset.help_ok"))).clicked()
+    });
+    if r.inner || r.should_close() {
+        app.vc.preset_help = false;
+        if !app.settings.seen_preset_help {
+            app.settings.seen_preset_help = true;
+            app.settings.save();
+        }
     }
 }
 
@@ -211,6 +544,7 @@ fn new_widget(app: &mut App, kind: WidgetKind) {
         WidgetKind::ColorPicker { .. } => (220.0, 160.0),
         WidgetKind::CueList { .. } => (260.0, 280.0),
         WidgetKind::Label => (200.0, 30.0),
+        WidgetKind::Preset { .. } => (100.0, 56.0),
     };
     let caption = t(kind.key());
     let y = app.project.console.pages[page].widgets.iter().map(|w| w.y + w.h).fold(0.0f32, f32::max) + 10.0;
@@ -286,12 +620,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         egui::SidePanel::right("vc_props")
             .resizable(true)
             .default_width(310.0)
-            .frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(8)))
+            .frame(egui::Frame::new().fill(theme::PANEL()).inner_margin(egui::Margin::same(8)))
             .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| properties(app, ui));
             });
     }
     canvas(app, ui);
+    preset_help(app, ui.ctx());
 }
 
 fn toolbar(app: &mut App, ui: &mut egui::Ui) {
@@ -300,10 +635,10 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
         for (i, name) in pages.iter().enumerate() {
             let sel = app.vc.page == i;
             if ui
-                .add(egui::Button::new(RichText::new(name).color(if sel { theme::ACCENT } else { theme::TEXT })).fill(if sel {
-                    theme::CARD_HI
+                .add(egui::Button::new(RichText::new(name).color(if sel { theme::ACCENT() } else { theme::TEXT() })).fill(if sel {
+                    theme::CARD_HI()
                 } else {
-                    theme::CARD
+                    theme::CARD()
                 }))
                 .clicked()
             {
@@ -321,8 +656,8 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let label = if app.vc.edit { t("vc.done") } else { t("vc.edit") };
-            let b = egui::Button::new(RichText::new(label).strong().color(if app.vc.edit { Color32::BLACK } else { theme::TEXT }))
-                .fill(if app.vc.edit { theme::ACCENT } else { theme::CARD_HI });
+            let b = egui::Button::new(RichText::new(label).strong().color(if app.vc.edit { Color32::BLACK } else { theme::TEXT() }))
+                .fill(if app.vc.edit { theme::ACCENT() } else { theme::CARD_HI() });
             if ui.add(b).on_hover_text(t("vc.edit_hint")).clicked() {
                 app.vc.edit = !app.vc.edit;
                 app.learn = None;
@@ -332,7 +667,7 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
     });
     if app.vc.edit {
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(t("vc.add")).color(theme::DIM));
+            ui.label(RichText::new(t("vc.add")).color(theme::DIM()));
             if theme::tip(ui.button(t("widget.button")), &t("widget.button"), &t("widget.button_tip")).clicked() {
                 new_widget(app, WidgetKind::Button { action: ButtonAction::Toggle, function: None });
             }
@@ -351,12 +686,17 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
             if theme::tip(ui.button(t("widget.label")), &t("widget.label"), &t("widget.label_tip")).clicked() {
                 new_widget(app, WidgetKind::Label);
             }
+            if theme::tip(ui.button(t("widget.preset")), &t("widget.preset"), &t("widget.preset_tip")).clicked() {
+                let fx = fixtures_for(app, &[ChannelKind::Dimmer]);
+                new_widget(app, WidgetKind::Preset { fixtures: fx, preset: PresetKind::Level(255) });
+            }
             ui.separator();
             if ui.button(t("vc.quick")).on_hover_text(t("vc.quick_hint")).clicked() {
                 quick_buttons(app);
             }
+            preset_menu(app, ui);
             ui.separator();
-            ui.label(RichText::new(t("vc.grid")).color(theme::DIM));
+            ui.label(RichText::new(t("vc.grid")).color(theme::DIM()));
             let mut g = app.project.console.grid;
             if ui.add(egui::DragValue::new(&mut g).range(1.0..=50.0).speed(1.0)).changed() {
                 app.project.console.grid = g;
@@ -365,7 +705,7 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
             ui.separator();
             let page = app.vc.page;
             let mut name = app.vc.rename.clone().unwrap_or_else(|| app.project.console.pages[page].name.clone());
-            ui.label(RichText::new(t("vc.page_name")).color(theme::DIM));
+            ui.label(RichText::new(t("vc.page_name")).color(theme::DIM()));
             let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(120.0));
             if r.changed() {
                 app.vc.rename = Some(name.clone());
@@ -391,7 +731,7 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
     let blackout = app.engine.with(|s| s.blackout);
     let widgets = app.project.console.pages[page].widgets.clone();
     let extent = widgets.iter().fold(Vec2::new(0.0, 0.0), |a, w| Vec2::new(a.x.max(w.x + w.w), a.y.max(w.y + w.h)));
-    egui::Frame::new().fill(theme::BG).stroke(Stroke::new(1.0_f32, theme::LINE)).show(ui, |ui| {
+    egui::Frame::new().fill(theme::BG()).stroke(Stroke::new(1.0_f32, theme::LINE())).show(ui, |ui| {
         egui::ScrollArea::both().id_salt(("vc", page)).auto_shrink([false; 2]).show(ui, |ui| {
             let avail = ui.available_size();
             let size = Vec2::new((extent.x + 300.0).max(avail.x), (extent.y + 300.0).max(avail.y));
@@ -403,7 +743,7 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
                 while y < rect.bottom() {
                     let mut x = rect.left();
                     while x < rect.right() {
-                        painter.rect_filled(Rect::from_center_size(Pos2::new(x, y), Vec2::splat(1.0)), CornerRadius::ZERO, theme::LINE);
+                        painter.rect_filled(Rect::from_center_size(Pos2::new(x, y), Vec2::splat(1.0)), CornerRadius::ZERO, theme::LINE());
                         x += g;
                     }
                     y += g;
@@ -413,7 +753,7 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
             if widgets.is_empty() {
-                painter.text(rect.min + Vec2::new(24.0, 24.0), Align2::LEFT_TOP, t("vc.empty"), FontId::proportional(15.0), theme::DIM);
+                painter.text(rect.min + Vec2::new(24.0, 24.0), Align2::LEFT_TOP, t("vc.empty"), FontId::proportional(15.0), theme::DIM());
             }
             for w in &widgets {
                 let wr = Rect::from_min_size(rect.min + Vec2::new(w.x, w.y), Vec2::new(w.w, w.h));
@@ -433,18 +773,18 @@ fn draw_frame(p: &egui::Painter, r: Rect, fill: Color32, stroke: Stroke) {
 }
 
 fn color_strip(p: &egui::Painter, r: Rect, c: Option<[u8; 3]>) {
-    let col = c.map(theme::rgb).unwrap_or(theme::LINE);
+    let col = c.map(theme::rgb).unwrap_or(theme::LINE());
     p.rect_filled(Rect::from_min_size(r.min + Vec2::new(1.0, 1.0), Vec2::new(r.width() - 2.0, 3.0)), CornerRadius::ZERO, col);
 }
 
 fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
     let sel = app.vc.selected == Some(w.id);
     let p = ui.painter().clone();
-    draw_frame(&p, wr, theme::CARD, Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { theme::ACCENT } else { theme::LINE }));
+    draw_frame(&p, wr, theme::CARD(), Stroke::new(if sel { 2.0_f32 } else { 1.0 }, if sel { theme::ACCENT() } else { theme::LINE() }));
     color_strip(&p, wr, w.color);
-    let galley = p.layout(w.caption.clone(), FontId::proportional(12.5), theme::TEXT, wr.width() - 10.0);
-    p.galley(wr.center() - galley.size() / 2.0, galley, theme::TEXT);
-    p.text(wr.left_top() + Vec2::new(5.0, 6.0), Align2::LEFT_TOP, t(w.kind.key()).to_uppercase(), FontId::proportional(9.5), theme::DIM);
+    let galley = p.layout(w.caption.clone(), FontId::proportional(12.5), theme::TEXT(), wr.width() - 10.0);
+    p.galley(wr.center() - galley.size() / 2.0, galley, theme::TEXT());
+    p.text(wr.left_top() + Vec2::new(5.0, 6.0), Align2::LEFT_TOP, t(w.kind.key()).to_uppercase(), FontId::proportional(9.5), theme::DIM());
     let body = ui.interact(wr, egui::Id::new(("vcw", w.id)), Sense::click_and_drag());
     if body.drag_started() || body.clicked() {
         app.vc.selected = Some(w.id);
@@ -457,7 +797,7 @@ fn edit_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect) {
     for k in [4.0, 8.0] {
         p.line_segment(
             [Pos2::new(handle.right() - k, handle.bottom() - 2.0), Pos2::new(handle.right() - 2.0, handle.bottom() - k)],
-            Stroke::new(1.0_f32, theme::DIM),
+            Stroke::new(1.0_f32, theme::DIM()),
         );
     }
     let hr = ui.interact(handle, egui::Id::new(("vch", w.id)), Sense::drag());
@@ -531,17 +871,17 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                 trigger(app, w.id, true, None);
                 trigger(app, w.id, false, None);
             }
-            let tint = w.color.map(theme::rgb).unwrap_or(theme::ACCENT);
+            let tint = w.color.map(theme::rgb).unwrap_or(theme::ACCENT());
             let fill = if active {
-                theme::CARD.lerp_to_gamma(tint, 0.38)
+                theme::CARD().lerp_to_gamma(tint, 0.38)
             } else if down {
-                theme::CARD_HI.lerp_to_gamma(tint, 0.15)
+                theme::CARD_HI().lerp_to_gamma(tint, 0.15)
             } else if r.hovered() {
-                theme::CARD_HI
+                theme::CARD_HI()
             } else {
-                theme::CARD
+                theme::CARD()
             };
-            draw_frame(&p, wr, fill, Stroke::new(1.0_f32, if active { tint } else { theme::LINE }));
+            draw_frame(&p, wr, fill, Stroke::new(1.0_f32, if active { tint } else { theme::LINE() }));
             color_strip(&p, wr, w.color);
             theme::led(
                 &p,
@@ -549,12 +889,12 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                 active,
                 if *action == ButtonAction::Blackout { theme::RED } else { theme::GREEN },
             );
-            let galley = p.layout(w.caption.clone(), FontId::proportional(12.5), Color32::WHITE, wr.width() - 12.0);
-            p.galley(wr.center() - galley.size() / 2.0 + Vec2::new(0.0, 2.0), galley, Color32::WHITE);
-            hotkey_badge(&p, wr, w, theme::DIM);
+            let galley = p.layout(w.caption.clone(), FontId::proportional(12.5), theme::STRONG(), wr.width() - 12.0);
+            p.galley(wr.center() - galley.size() / 2.0 + Vec2::new(0.0, 2.0), galley, theme::STRONG());
+            hotkey_badge(&p, wr, w, theme::DIM());
         }
         WidgetKind::Slider { mode, value } => {
-            draw_frame(&p, wr, theme::CARD, Stroke::new(1.0_f32, theme::LINE));
+            draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
             color_strip(&p, wr, w.color);
             let track =
                 Rect::from_min_max(Pos2::new(wr.center().x - 4.0, wr.top() + 26.0), Pos2::new(wr.center().x + 4.0, wr.bottom() - 30.0));
@@ -569,37 +909,40 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                 }
             }
             let f = *value as f32 / 255.0;
-            p.rect_filled(track, CornerRadius::ZERO, theme::BG);
-            p.rect_stroke(track, CornerRadius::ZERO, Stroke::new(1.0_f32, theme::LINE), StrokeKind::Outside);
+            p.rect_filled(track, CornerRadius::ZERO, theme::BG());
+            p.rect_stroke(track, CornerRadius::ZERO, Stroke::new(1.0_f32, theme::LINE()), StrokeKind::Outside);
             let fill = Rect::from_min_max(Pos2::new(track.left(), track.bottom() - track.height() * f), track.right_bottom());
-            p.rect_filled(fill, CornerRadius::ZERO, w.color.map(theme::rgb).unwrap_or(theme::ACCENT).gamma_multiply(0.85));
+            p.rect_filled(fill, CornerRadius::ZERO, w.color.map(theme::rgb).unwrap_or(theme::ACCENT()).gamma_multiply(0.85));
             let knob_y = track.bottom() - track.height() * f;
             let knob = Rect::from_center_size(Pos2::new(track.center().x, knob_y), Vec2::new((wr.width() - 16.0).min(34.0), 10.0));
-            p.rect_filled(knob, theme::R, Color32::from_rgb(200, 200, 204));
-            p.line_segment([Pos2::new(knob.left() + 3.0, knob_y), Pos2::new(knob.right() - 3.0, knob_y)], Stroke::new(1.0_f32, theme::BG));
+            p.rect_filled(knob, theme::R, theme::n(200, 200, 204));
+            p.line_segment(
+                [Pos2::new(knob.left() + 3.0, knob_y), Pos2::new(knob.right() - 3.0, knob_y)],
+                Stroke::new(1.0_f32, theme::BG()),
+            );
             let shown = match mode {
                 SliderMode::Bpm => format!("{:.0}", 60.0 + f * 140.0),
                 SliderMode::EffectSpeed { .. } => format!("{:.2}x", 2f32.powf((*value as f32 - 128.0) / 64.0)),
                 SliderMode::Level { .. } => format!("{value}"),
                 _ => format!("{:.0}%", f * 100.0),
             };
-            p.text(Pos2::new(wr.center().x, wr.top() + 8.0), Align2::CENTER_TOP, shown, FontId::monospace(11.5), theme::TEXT);
-            let galley = p.layout(w.caption.clone(), FontId::proportional(11.0), theme::DIM, wr.width() - 6.0);
-            p.galley(Pos2::new(wr.center().x - galley.size().x / 2.0, wr.bottom() - 24.0), galley, theme::DIM);
-            hotkey_badge(&p, wr, w, theme::DIM);
+            p.text(Pos2::new(wr.center().x, wr.top() + 8.0), Align2::CENTER_TOP, shown, FontId::monospace(11.5), theme::TEXT());
+            let galley = p.layout(w.caption.clone(), FontId::proportional(11.0), theme::DIM(), wr.width() - 6.0);
+            p.galley(Pos2::new(wr.center().x - galley.size().x / 2.0, wr.bottom() - 24.0), galley, theme::DIM());
+            hotkey_badge(&p, wr, w, theme::DIM());
         }
         WidgetKind::XyPad { fixtures, x, y } => {
-            draw_frame(&p, wr, theme::CARD, Stroke::new(1.0_f32, theme::LINE));
+            draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
             let area = wr.shrink2(Vec2::new(8.0, 8.0)).with_min_y(wr.top() + 24.0);
-            p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM);
-            p.rect_filled(area, theme::R, theme::BG);
+            p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM());
+            p.rect_filled(area, theme::R, theme::BG());
             p.line_segment(
                 [Pos2::new(area.center().x, area.top()), Pos2::new(area.center().x, area.bottom())],
-                Stroke::new(1.0_f32, theme::LINE),
+                Stroke::new(1.0_f32, theme::LINE()),
             );
             p.line_segment(
                 [Pos2::new(area.left(), area.center().y), Pos2::new(area.right(), area.center().y)],
-                Stroke::new(1.0_f32, theme::LINE),
+                Stroke::new(1.0_f32, theme::LINE()),
             );
             let r = ui.interact(area, egui::Id::new(("vcxy", w.id)), Sense::click_and_drag());
             let (mut nx, mut ny) = (*x, *y);
@@ -620,24 +963,24 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
             let dot = Pos2::new(area.left() + nx * area.width(), area.top() + ny * area.height());
             p.line_segment(
                 [Pos2::new(dot.x, area.top()), Pos2::new(dot.x, area.bottom())],
-                Stroke::new(1.0_f32, theme::ACCENT.gamma_multiply(0.35)),
+                Stroke::new(1.0_f32, theme::ACCENT().gamma_multiply(0.35)),
             );
             p.line_segment(
                 [Pos2::new(area.left(), dot.y), Pos2::new(area.right(), dot.y)],
-                Stroke::new(1.0_f32, theme::ACCENT.gamma_multiply(0.35)),
+                Stroke::new(1.0_f32, theme::ACCENT().gamma_multiply(0.35)),
             );
-            p.rect_filled(Rect::from_center_size(dot, Vec2::splat(9.0)), CornerRadius::same(1), theme::ACCENT);
+            p.rect_filled(Rect::from_center_size(dot, Vec2::splat(9.0)), CornerRadius::same(1), theme::ACCENT());
             p.text(
                 area.right_bottom() - Vec2::new(4.0, 4.0),
                 Align2::RIGHT_BOTTOM,
                 format!("{:.0} / {:.0}", nx * 255.0, ny * 255.0),
                 FontId::proportional(10.0),
-                theme::DIM,
+                theme::DIM(),
             );
         }
         WidgetKind::ColorPicker { fixtures, .. } => {
-            draw_frame(&p, wr, theme::CARD, Stroke::new(1.0_f32, theme::LINE));
-            p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM);
+            draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
+            p.text(wr.left_top() + Vec2::new(8.0, 5.0), Align2::LEFT_TOP, &w.caption, FontId::proportional(12.0), theme::DIM());
             let area = wr.shrink(8.0).with_min_y(wr.top() + 24.0);
             let cols = 5usize;
             let n = PALETTE.len() + 1;
@@ -660,20 +1003,20 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                         }
                     }
                 } else {
-                    p.rect_stroke(cell, theme::R, Stroke::new(1.0_f32, theme::DIM), StrokeKind::Inside);
-                    p.text(cell.center(), Align2::CENTER_CENTER, t("vc.off"), FontId::proportional(11.0), theme::DIM);
+                    p.rect_stroke(cell, theme::R, Stroke::new(1.0_f32, theme::DIM()), StrokeKind::Inside);
+                    p.text(cell.center(), Align2::CENTER_CENTER, t("vc.off"), FontId::proportional(11.0), theme::DIM());
                     if r.clicked() {
                         let fx = fixtures.clone();
                         apply_color(app, &fx, None);
                     }
                 }
                 if r.hovered() {
-                    p.rect_stroke(cell, theme::R, Stroke::new(2.0_f32, Color32::WHITE), StrokeKind::Outside);
+                    p.rect_stroke(cell, theme::R, Stroke::new(2.0_f32, theme::STRONG()), StrokeKind::Outside);
                 }
             }
         }
         WidgetKind::CueList { chaser } => {
-            draw_frame(&p, wr, theme::CARD, Stroke::new(1.0_f32, theme::LINE));
+            draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
             let chaser = *chaser;
             let steps: Vec<(String, f32, f32)> = match chaser.and_then(|c| app.project.function(c)).map(|f| &f.body) {
                 Some(FunctionBody::Chaser { steps, .. }) => steps
@@ -706,9 +1049,9 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                     for (i, (name, fade, hold)) in steps.iter().enumerate() {
                         let sel = cur == Some(i);
                         let txt = RichText::new(format!("{:>2}  {}   {:.1}s / {:.1}s", i + 1, name, fade, hold)).color(if sel {
-                            theme::ACCENT
+                            theme::ACCENT()
                         } else {
-                            theme::TEXT
+                            theme::TEXT()
                         });
                         if ui.selectable_label(sel, txt).clicked() {
                             if let Some(c) = chaser {
@@ -717,10 +1060,60 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                         }
                     }
                     if steps.is_empty() {
-                        ui.label(RichText::new(t("vc.no_chaser")).color(theme::DIM));
+                        ui.label(RichText::new(t("vc.no_chaser")).color(theme::DIM()));
                     }
                 });
             });
+        }
+        WidgetKind::Preset { preset, fixtures } => {
+            let r = ui.interact(wr, egui::Id::new(("vcpr", w.id)), Sense::click());
+            if r.clicked() {
+                trigger(app, w.id, true, None);
+            }
+            let active = preset_active(app, w.id);
+            let tint = match preset {
+                PresetKind::Color(c) => theme::rgb(*c),
+                _ => w.color.map(theme::rgb).unwrap_or(theme::ACCENT()),
+            };
+            let fill = if active {
+                theme::CARD().lerp_to_gamma(theme::ACCENT(), 0.18)
+            } else if r.hovered() {
+                theme::CARD_HI()
+            } else {
+                theme::CARD()
+            };
+            draw_frame(&p, wr, fill, Stroke::new(if active { 2.0_f32 } else { 1.0 }, if active { theme::ACCENT() } else { theme::LINE() }));
+            let inner = wr.shrink(6.0);
+            match preset {
+                PresetKind::Color(c) => {
+                    let sw = Rect::from_min_max(inner.min, Pos2::new(inner.right(), inner.top() + inner.height() * 0.5));
+                    p.rect_filled(sw, CornerRadius::same(2), theme::rgb(*c));
+                }
+                PresetKind::Level(v) => {
+                    let bar = Rect::from_min_max(Pos2::new(inner.left(), inner.top() + 4.0), Pos2::new(inner.right(), inner.top() + 10.0));
+                    p.rect_filled(bar, CornerRadius::same(1), theme::BG());
+                    p.rect_filled(
+                        Rect::from_min_size(bar.min, Vec2::new(bar.width() * *v as f32 / 255.0, bar.height())),
+                        CornerRadius::same(1),
+                        theme::n(230, 230, 236),
+                    );
+                }
+                PresetKind::Position(x, y) => {
+                    let bx = Rect::from_min_size(inner.min, Vec2::new(26.0, 20.0));
+                    p.rect_stroke(bx, CornerRadius::same(1), Stroke::new(1.0_f32, theme::DIM()), StrokeKind::Inside);
+                    p.circle_filled(Pos2::new(bx.left() + bx.width() * x, bx.top() + bx.height() * y), 2.5, theme::ACCENT());
+                }
+            }
+            theme::led(&p, wr.right_top() + Vec2::new(-9.0, 11.0), active, theme::GREEN);
+            let _ = tint;
+            let galley = p.layout(w.caption.clone(), FontId::proportional(12.0), theme::STRONG(), wr.width() - 10.0);
+            p.galley(Pos2::new(wr.center().x - galley.size().x / 2.0, wr.bottom() - 6.0 - galley.size().y), galley, theme::STRONG());
+            if fixtures.is_empty() {
+                p.text(wr.left_bottom() + Vec2::new(5.0, -4.0), Align2::LEFT_BOTTOM, "!", FontId::proportional(11.0), theme::YELLOW);
+            }
+            hotkey_badge(&p, wr, w, theme::DIM());
+            let n = fixtures.len();
+            r.on_hover_text(if n == 0 { t("preset.no_fixtures") } else { tf("preset.fixture_count", &[("n", n.to_string())]) });
         }
         WidgetKind::Label => {
             if let Some(c) = w.color {
@@ -731,7 +1124,7 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                 Align2::LEFT_CENTER,
                 w.caption.to_uppercase(),
                 FontId::proportional(12.0),
-                theme::DIM,
+                theme::DIM(),
             );
         }
     }
@@ -786,6 +1179,7 @@ fn properties(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let before = w.clone();
+    let mut row_copy: Option<(u8, Vec<u32>)> = None;
     ui.heading(t(w.kind.key()));
     ui.add_space(4.0);
     egui::Grid::new("vcprops").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
@@ -893,6 +1287,57 @@ fn properties(app: &mut App, ui: &mut egui::Ui) {
             function_combo(ui, app, "cue_ch", chaser, Some(FunctionType::Chaser));
         }
         WidgetKind::Label => {}
+        WidgetKind::Preset { fixtures, preset } => {
+            ui.label(t("preset.value"));
+            match preset {
+                PresetKind::Level(v) => {
+                    let mut pct = *v as f32 / 2.55;
+                    if ui.add(egui::Slider::new(&mut pct, 0.0..=100.0).suffix(" %").fixed_decimals(0)).changed() {
+                        *v = (pct * 2.55).round() as u8;
+                    }
+                }
+                PresetKind::Color(c) => {
+                    egui::color_picker::color_edit_button_srgb(ui, c);
+                }
+                PresetKind::Position(x, y) => {
+                    ui.add(egui::Slider::new(x, 0.0..=1.0).text("Pan"));
+                    ui.add(egui::Slider::new(y, 0.0..=1.0).text("Tilt"));
+                }
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label(t("preset.fixtures"));
+                theme::hint(ui, &t("preset.fixtures_hint"));
+            });
+            let need = preset_need(preset);
+            ui.horizontal(|ui| {
+                if ui.small_button(t("fx.all")).clicked() {
+                    *fixtures = fixtures_for(app, need);
+                }
+                if ui.small_button(t("fx.none")).clicked() {
+                    fixtures.clear();
+                }
+            });
+            fixture_checklist(ui, app, fixtures, need);
+            if app.project.fixtures.iter().all(|f| !need.iter().any(|k| f.has(*k))) {
+                theme::note(ui, &t("preset.none_fitting"));
+            }
+            ui.add_space(4.0);
+            if theme::tip(ui.button(t("preset.use_for_row")), &t("preset.use_for_row"), &t("preset.use_for_row_tip")).clicked() {
+                row_copy = Some((preset.group(), fixtures.clone()));
+            }
+        }
+    }
+    if let Some((g, list)) = row_copy.take() {
+        let page = app.vc.page;
+        for o in app.project.console.pages[page].widgets.iter_mut() {
+            if let WidgetKind::Preset { fixtures, preset } = &mut o.kind {
+                if preset.group() == g {
+                    *fixtures = list.clone();
+                }
+            }
+        }
+        app.touch();
     }
     ui.separator();
     ui.label(t("vc.hotkey"));
@@ -900,7 +1345,7 @@ fn properties(app: &mut App, ui: &mut egui::Ui) {
         let capturing = app.capture_hotkey == Some(HotkeyTarget::Widget(id));
         let txt = if capturing { t("vc.press_key") } else { w.hotkey.as_ref().map(|h| h.label()).unwrap_or_else(|| t("common.none")) };
         if ui
-            .add(egui::Button::new(RichText::new(txt).color(if capturing { theme::ACCENT } else { theme::TEXT })))
+            .add(egui::Button::new(RichText::new(txt).color(if capturing { theme::ACCENT() } else { theme::TEXT() })))
             .on_hover_text(t("vc.hotkey_hint"))
             .clicked()
         {
@@ -915,7 +1360,7 @@ fn properties(app: &mut App, ui: &mut egui::Ui) {
         let learning = app.learn == Some(id);
         let txt = if learning { t("vc.learning") } else { w.input.as_ref().map(|i| i.label()).unwrap_or_else(|| t("common.none")) };
         if ui
-            .add(egui::Button::new(RichText::new(txt).color(if learning { theme::ACCENT } else { theme::TEXT })))
+            .add(egui::Button::new(RichText::new(txt).color(if learning { theme::ACCENT() } else { theme::TEXT() })))
             .on_hover_text(t("vc.learn_hint"))
             .clicked()
         {

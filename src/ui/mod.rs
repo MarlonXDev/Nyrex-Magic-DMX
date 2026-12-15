@@ -1,4 +1,5 @@
 mod console;
+mod controllers;
 mod desk;
 mod fixtures_tab;
 mod functions_tab;
@@ -108,6 +109,14 @@ pub struct App {
     pub hb: handbook::State,
     pub st: settings_tab::State,
     applied_scale: f32,
+    last_poll: f64,
+    fullscreen: bool,
+    applied_fullscreen: bool,
+    bar_hidden: bool,
+    last_bg_check: f64,
+    pub midi: crate::midi::Midi,
+    midi_edge: std::collections::HashMap<(u8, u8), bool>,
+    midi_leds: std::collections::HashMap<(u8, u8), u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,6 +129,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext, open: Option<PathBuf>) -> Self {
         let mut settings = Settings::load();
         crate::i18n::set_language(&settings.language);
+        theme::set_mode(settings.theme.index());
         theme::apply(&cc.egui_ctx, settings.ui_scale);
         let logo = image::load_from_memory(include_bytes!("../../assets/logo-128.png")).ok().map(|img| {
             let img = img.to_rgba8();
@@ -167,7 +177,19 @@ impl App {
             hb: Default::default(),
             st: Default::default(),
             applied_scale: settings.ui_scale,
+            last_poll: 0.0,
+            fullscreen: false,
+            applied_fullscreen: false,
+            bar_hidden: false,
+            last_bg_check: 0.0,
+            midi: crate::midi::Midi::new(),
+            midi_edge: Default::default(),
+            midi_leds: Default::default(),
         };
+        let names = app.settings.midi_inputs.clone();
+        if !names.is_empty() {
+            app.midi.connect(&names, app.settings.midi_feedback);
+        }
         match settings.last_seen_version.clone() {
             Some(last) if update::is_newer(update::VERSION, &last) => {
                 let list = changelog::since(&settings.language, &last);
@@ -209,6 +231,24 @@ impl App {
             app.settings.last_update_check = now;
             app.settings.save();
             app.updater.check();
+        }
+        #[cfg(debug_assertions)]
+        if let Ok(v) = std::env::var("NMDX_FAKE_UPDATE") {
+            app.updater
+                .state
+                .lock()
+                .map(|mut s| {
+                    *s = update::State::Available(update::Release {
+                        version: v,
+                        body: String::new(),
+                        page: "https://github.com/MarlonXDev/Nyrex-Magic-DMX/releases".into(),
+                        setup_url: String::new(),
+                        setup_name: String::new(),
+                        setup_size: 0,
+                        sums_url: None,
+                    })
+                })
+                .ok();
         }
         app.sync_engine_settings();
         diag::info(Category::App, format!("Nyrex Magic DMX {} started", update::VERSION));
@@ -489,10 +529,116 @@ impl App {
             }
             GlobalAction::GrandMasterUp => self.engine.with(|s| s.grand_master = (s.grand_master + 0.05).min(1.0)),
             GlobalAction::GrandMasterDown => self.engine.with(|s| s.grand_master = (s.grand_master - 0.05).max(0.0)),
+            GlobalAction::GrandMasterFull => self.engine.with(|s| s.grand_master = 1.0),
+            GlobalAction::GrandMasterOff => self.engine.with(|s| s.grand_master = 0.0),
+            GlobalAction::BpmUp | GlobalAction::BpmDown => {
+                let d = if a == GlobalAction::BpmUp { 1.0 } else { -1.0 };
+                let b = self.engine.with(|s| {
+                    s.bpm = (s.bpm + d).clamp(30.0, 300.0);
+                    s.bpm
+                });
+                self.project.bpm = b;
+            }
+            GlobalAction::StopLast => self.engine.with(|s| s.stop_last()),
+            GlobalAction::ReleaseDesk => self.engine.with(|s| s.clear_programmer(None)),
+            GlobalAction::ToggleEdit => {
+                self.tab = Tab::Console;
+                self.vc.edit = !self.vc.edit;
+            }
+            GlobalAction::Page1 | GlobalAction::Page2 | GlobalAction::Page3 | GlobalAction::Page4 | GlobalAction::Page5 => {
+                let i = match a {
+                    GlobalAction::Page1 => 0,
+                    GlobalAction::Page2 => 1,
+                    GlobalAction::Page3 => 2,
+                    GlobalAction::Page4 => 3,
+                    _ => 4,
+                };
+                if i < self.project.console.pages.len() {
+                    self.vc.page = i;
+                    self.tab = Tab::Console;
+                }
+            }
+            GlobalAction::TabFixtures => self.tab = Tab::Fixtures,
+            GlobalAction::TabFunctions => self.tab = Tab::Functions,
+            GlobalAction::TabConsole => self.tab = Tab::Console,
+            GlobalAction::TabDesk => self.tab = Tab::Desk,
+            GlobalAction::TabIo => self.tab = Tab::Io,
+            GlobalAction::TabMonitor => self.tab = Tab::Monitor,
+            GlobalAction::Fullscreen => self.fullscreen = !self.fullscreen,
+        }
+    }
+
+    pub fn reconnect_midi(&mut self) {
+        let names = self.settings.midi_inputs.clone();
+        self.midi.connect(&names, self.settings.midi_feedback);
+        self.midi_leds.clear();
+    }
+
+    fn handle_midi(&mut self) {
+        while let Ok(m) = self.midi.rx.try_recv() {
+            let (input, pressed, value, is_note) = match m {
+                crate::midi::MidiMsg::Note { channel, note, velocity } => {
+                    (ExtInput::Midi { channel, kind: MidiKind::Note, number: note }, velocity > 0, velocity as f32 / 127.0, true)
+                }
+                crate::midi::MidiMsg::Cc { channel, cc, value } => {
+                    (ExtInput::Midi { channel, kind: MidiKind::Cc, number: cc }, value >= 64, value as f32 / 127.0, false)
+                }
+            };
+            if let Some(id) = self.learn {
+                if pressed || !is_note {
+                    self.learn = None;
+                    console::set_input(self, id, Some(input));
+                }
+                continue;
+            }
+            let hits: Vec<(u32, bool)> = self
+                .project
+                .console
+                .pages
+                .iter()
+                .flat_map(|p| p.widgets.iter())
+                .filter(|w| w.input.as_ref() == Some(&input))
+                .map(|w| (w.id, matches!(w.kind, WidgetKind::Slider { .. })))
+                .collect();
+            let key = match input {
+                ExtInput::Midi { channel, number, kind } => (channel | if kind == MidiKind::Cc { 0x80 } else { 0 }, number),
+                _ => (0, 0),
+            };
+            let was = self.midi_edge.insert(key, pressed).unwrap_or(false);
+            for (id, slider) in hits {
+                if slider && !is_note {
+                    console::trigger(self, id, pressed, Some(value));
+                } else if is_note || was != pressed {
+                    console::trigger(self, id, pressed, None);
+                }
+            }
+        }
+    }
+
+    fn midi_feedback(&mut self) {
+        if !self.settings.midi_feedback || !self.midi.has_feedback() {
+            return;
+        }
+        let running: HashSet<u32> = self.engine.with(|s| s.running().into_iter().filter(|r| !r.releasing).map(|r| r.fid).collect());
+        let blackout = self.engine.with(|s| s.blackout);
+        let mut sends = Vec::new();
+        for w in self.project.console.pages.iter().flat_map(|p| p.widgets.iter()) {
+            let Some(ExtInput::Midi { channel, kind: MidiKind::Note, number }) = w.input else { continue };
+            let on = console::widget_active(self, w, &running, blackout);
+            let vel = if on { 127u8 } else { 0 };
+            if self.midi_leds.get(&(channel, number)) != Some(&vel) {
+                sends.push((channel, number, vel));
+            }
+        }
+        for (c, n, v) in sends {
+            self.midi_leds.insert((c, n), v);
+            self.midi.send(&[0x90 | (c & 0x0f), n, v]);
         }
     }
 
     fn handle_inputs(&mut self) {
+        self.handle_midi();
+        self.midi_feedback();
         while let Ok(ev) = self.control_rx.try_recv() {
             let ControlEvent::Osc { path, value } = ev;
             if let Some(id) = self.learn.take() {
@@ -546,10 +692,145 @@ impl App {
         }
     }
 
+    fn poll(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        if now - self.last_poll < 1.0 {
+            return;
+        }
+        self.last_poll = now;
+        let req = settings::open_request_path();
+        if let Ok(text) = std::fs::read_to_string(&req) {
+            let _ = std::fs::remove_file(&req);
+            let p = PathBuf::from(text.trim());
+            if p.exists() {
+                self.request(Pending::Open(Some(p)));
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
+    fn background_check(&mut self, ctx: &egui::Context) {
+        if !self.settings.check_while_running || self.settings.update_check == crate::settings::UpdateCheck::Never {
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if now - self.last_bg_check < 900.0 {
+            return;
+        }
+        self.last_bg_check = now;
+        if now < 60.0 {
+            return;
+        }
+        if !matches!(self.updater.get(), update::State::Available(_) | update::State::Downloading { .. } | update::State::Ready { .. }) {
+            self.update_hidden = true;
+        }
+        self.settings.last_update_check = diag::now_secs();
+        self.settings.save();
+        self.updater.check_quiet();
+    }
+
+    fn update_bar(&mut self, ctx: &egui::Context) {
+        if self.bar_hidden {
+            return;
+        }
+        let state = self.updater.get();
+        let on_close = self.settings.update_action == crate::settings::UpdateAction::OnClose;
+        let (text, button, progress, page) = match &state {
+            update::State::Available(r) => {
+                if self.settings.skipped_version.as_deref() == Some(r.version.as_str()) {
+                    return;
+                }
+                (tf("bar.available", &[("v", r.version.clone())]), Some(t("bar.update_now")), None, r.page.clone())
+            }
+            update::State::Downloading { release, done, total } => {
+                let f = if *total > 0 { *done as f32 / *total as f32 } else { 0.0 };
+                (
+                    tf("bar.downloading", &[("v", release.version.clone()), ("p", format!("{:.0}", f * 100.0))]),
+                    None,
+                    Some(f),
+                    release.page.clone(),
+                )
+            }
+            update::State::Ready { release, .. } if on_close => {
+                (tf("bar.ready_close", &[("v", release.version.clone())]), Some(t("bar.install_now")), None, release.page.clone())
+            }
+            update::State::Ready { release, .. } => {
+                (tf("bar.installing", &[("v", release.version.clone())]), None, None, release.page.clone())
+            }
+            _ => return,
+        };
+        let bar = Color32::from_rgb(88, 54, 160);
+        let mut action = 0;
+        egui::TopBottomPanel::top("update_bar").exact_height(32.0).frame(egui::Frame::new().fill(bar)).show(ctx, |ui| {
+            let rect = ui.max_rect();
+            let p = ui.painter().clone();
+            let font = egui::FontId::proportional(13.0);
+            let text_w = p.layout_no_wrap(text.clone(), font.clone(), Color32::WHITE).size().x;
+            let bfont = egui::FontId::proportional(12.5);
+            let b1 = button.clone().map(|b| (b.clone(), p.layout_no_wrap(b, bfont.clone(), bar).size().x + 24.0));
+            let notes = t("bar.notes");
+            let b2w = p.layout_no_wrap(notes.clone(), bfont.clone(), Color32::WHITE).size().x + 24.0;
+            let total = text_w + 16.0 + b1.as_ref().map(|b| b.1 + 8.0).unwrap_or(0.0) + if page.is_empty() { 0.0 } else { b2w };
+            let mut x = rect.center().x - total / 2.0;
+            p.text(egui::pos2(x, rect.center().y), Align2::LEFT_CENTER, &text, font, Color32::WHITE);
+            x += text_w + 16.0;
+            if let Some((label, w)) = b1 {
+                let br = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - 11.0), egui::vec2(w, 22.0));
+                let r = ui.interact(br, egui::Id::new("bar_b1"), egui::Sense::click());
+                p.rect_filled(br, theme::R, if r.hovered() { Color32::from_rgb(235, 228, 255) } else { Color32::WHITE });
+                p.text(br.center(), Align2::CENTER_CENTER, label, bfont.clone(), bar);
+                if r.clicked() {
+                    action = 1;
+                }
+                x += w + 8.0;
+            }
+            if !page.is_empty() {
+                let br = egui::Rect::from_min_size(egui::pos2(x, rect.center().y - 11.0), egui::vec2(b2w, 22.0));
+                let r = ui.interact(br, egui::Id::new("bar_b2"), egui::Sense::click());
+                p.rect_stroke(
+                    br,
+                    theme::R,
+                    egui::Stroke::new(1.0_f32, if r.hovered() { Color32::WHITE } else { Color32::from_white_alpha(150) }),
+                    egui::StrokeKind::Inside,
+                );
+                p.text(br.center(), Align2::CENTER_CENTER, notes, bfont, Color32::WHITE);
+                if r.clicked() {
+                    let _ = open::that(&page);
+                }
+            }
+            let xr = egui::Rect::from_center_size(rect.right_center() - egui::vec2(20.0, 0.0), egui::vec2(24.0, 24.0));
+            let xresp = ui.interact(xr, egui::Id::new("bar_x"), egui::Sense::click());
+            if xresp.hovered() {
+                p.rect_filled(xr, theme::R, Color32::from_white_alpha(30));
+            }
+            for (a, b) in [(egui::vec2(-5.0, -5.0), egui::vec2(5.0, 5.0)), (egui::vec2(-5.0, 5.0), egui::vec2(5.0, -5.0))] {
+                p.line_segment([xr.center() + a, xr.center() + b], egui::Stroke::new(1.5_f32, Color32::WHITE));
+            }
+            if xresp.on_hover_text(t("bar.later")).clicked() {
+                action = 2;
+            }
+            if let Some(f) = progress {
+                let pr = egui::Rect::from_min_size(egui::pos2(rect.left(), rect.bottom() - 2.0), egui::vec2(rect.width() * f, 2.0));
+                p.rect_filled(pr, egui::CornerRadius::ZERO, Color32::WHITE);
+            }
+        });
+        match action {
+            1 => {
+                self.settings.skipped_version = None;
+                self.update_hidden = false;
+                if let update::State::Available(r) = state {
+                    self.updater.download(r);
+                }
+            }
+            2 => self.bar_hidden = true,
+            _ => {}
+        }
+    }
+
     fn top_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("tabs")
             .exact_height(34.0)
-            .frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 4, right: 8, top: 0, bottom: 0 }))
+            .frame(egui::Frame::new().fill(theme::BG()).inner_margin(egui::Margin { left: 4, right: 8, top: 0, bottom: 0 }))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
@@ -557,30 +838,30 @@ impl App {
                     self.help_menu(ui);
                     ui.add_space(6.0);
                     let (sep, _) = ui.allocate_exact_size(egui::vec2(1.0, 20.0), egui::Sense::hover());
-                    ui.painter().rect_filled(sep, egui::CornerRadius::ZERO, theme::LINE);
+                    ui.painter().rect_filled(sep, egui::CornerRadius::ZERO, theme::LINE());
                     ui.add_space(6.0);
                     for tab in Tab::ALL {
                         let sel = self.tab == tab;
                         let label = t(tab.key());
-                        let galley = ui.painter().layout_no_wrap(label.clone(), egui::FontId::proportional(13.0), theme::TEXT);
+                        let galley = ui.painter().layout_no_wrap(label.clone(), egui::FontId::proportional(13.0), theme::TEXT());
                         let (rect, r) = ui.allocate_exact_size(egui::vec2(galley.size().x + 28.0, 34.0), egui::Sense::click());
                         let p = ui.painter();
                         if sel {
-                            p.rect_filled(rect, egui::CornerRadius::ZERO, theme::PANEL);
+                            p.rect_filled(rect, egui::CornerRadius::ZERO, theme::PANEL());
                             p.rect_filled(
                                 egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 2.0), rect.right_bottom()),
                                 egui::CornerRadius::ZERO,
-                                theme::ACCENT,
+                                theme::ACCENT(),
                             );
                         } else if r.hovered() {
-                            p.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD);
+                            p.rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD());
                         }
                         p.text(
                             rect.center(),
                             Align2::CENTER_CENTER,
                             label,
                             egui::FontId::proportional(13.0),
-                            if sel { Color32::WHITE } else { theme::DIM.lerp_to_gamma(theme::TEXT, 0.5) },
+                            if sel { theme::STRONG() } else { theme::DIM().lerp_to_gamma(theme::TEXT(), 0.5) },
                         );
                         let r = theme::tip(r, &t(tab.key()), &t(tab.tip()));
                         if r.clicked() {
@@ -598,13 +879,13 @@ impl App {
                             update::State::Ready { .. } => Some(t("update.badge")),
                             _ => None,
                         };
-                        if let Some(l) = label {
+                        if let Some(l) = label.filter(|_| self.bar_hidden) {
                             if ui
-                                .add(egui::Button::new(RichText::new(l).color(Color32::BLACK).size(12.0)).fill(theme::ACCENT))
+                                .add(egui::Button::new(RichText::new(l).color(Color32::BLACK).size(12.0)).fill(theme::ACCENT()))
                                 .on_hover_text(t("update.badge_tip"))
                                 .clicked()
                             {
-                                self.update_hidden = false;
+                                self.bar_hidden = false;
                                 self.settings.skipped_version = None;
                             }
                         }
@@ -615,39 +896,91 @@ impl App {
             .exact_height(36.0)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::PANEL)
+                    .fill(theme::PANEL())
                     .inner_margin(egui::Margin::symmetric(10, 4))
-                    .stroke(egui::Stroke::new(1.0_f32, theme::LINE)),
+                    .stroke(egui::Stroke::new(1.0_f32, theme::LINE())),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| self.master_controls(ui));
             });
     }
 
-    fn menu_header(ui: &mut egui::Ui, text: &str) -> egui::Response {
-        let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(13.0), theme::TEXT);
+    fn menu_header(ui: &mut egui::Ui, text: &str, open: bool) -> egui::Response {
+        let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(13.0), theme::TEXT());
         let (rect, r) = ui.allocate_exact_size(egui::vec2(galley.size().x + 22.0, 34.0), egui::Sense::click());
-        if r.hovered() || r.is_pointer_button_down_on() {
-            ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD);
+        if open {
+            ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD_HI());
+        } else if r.hovered() {
+            ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, theme::CARD());
         }
-        ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, egui::FontId::proportional(13.0), theme::TEXT);
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            egui::FontId::proportional(13.0),
+            if open || r.hovered() { theme::STRONG() } else { theme::TEXT() },
+        );
         r
     }
 
     fn popup_menu(ui: &mut egui::Ui, id: &str, title: &str, add: impl FnOnce(&mut egui::Ui)) {
-        let r = Self::menu_header(ui, title);
         let pid = ui.make_persistent_id(id);
+        let open = ui.memory(|m| m.is_popup_open(pid));
+        let r = Self::menu_header(ui, title, open);
         if r.clicked() {
             ui.memory_mut(|m| m.toggle_popup(pid));
+        } else if r.hovered() && !open && ui.memory(|m| m.any_popup_open()) {
+            let ours = ["file_menu", "help_menu"].iter().any(|k| ui.memory(|m| m.is_popup_open(ui.make_persistent_id(*k))));
+            if ours {
+                ui.memory_mut(|m| m.open_popup(pid));
+            }
         }
         egui::popup::popup_below_widget(ui, pid, &r, egui::PopupCloseBehavior::CloseOnClick, |ui| {
-            ui.set_min_width(250.0);
+            ui.set_min_width(260.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
             add(ui);
         });
     }
 
+    fn menu_row(ui: &mut egui::Ui, text: &str, shortcut: &str, hover: Option<&str>) -> bool {
+        let w = ui.available_width().max(260.0);
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(w, 26.0), egui::Sense::click());
+        let hot = r.hovered();
+        if hot {
+            ui.painter().rect_filled(rect, theme::R, theme::ACCENT_DIM());
+        }
+        ui.painter().text(
+            rect.left_center() + egui::vec2(10.0, 0.0),
+            Align2::LEFT_CENTER,
+            text,
+            egui::FontId::proportional(13.0),
+            if hot { theme::STRONG() } else { theme::TEXT() },
+        );
+        if !shortcut.is_empty() {
+            ui.painter().text(
+                rect.right_center() - egui::vec2(10.0, 0.0),
+                Align2::RIGHT_CENTER,
+                shortcut,
+                egui::FontId::proportional(12.0),
+                if hot { theme::TEXT() } else { theme::DIM() },
+            );
+        }
+        let r = match hover {
+            Some(h) => r.on_hover_text(h),
+            None => r,
+        };
+        r.clicked()
+    }
+
     fn menu_item(ui: &mut egui::Ui, text: String, shortcut: &str) -> bool {
-        ui.add(egui::Button::new(text).shortcut_text(shortcut).frame(false).min_size(egui::vec2(240.0, 24.0))).clicked()
+        Self::menu_row(ui, &text, shortcut, None)
+    }
+
+    fn menu_sep(ui: &mut egui::Ui) {
+        ui.add_space(3.0);
+        let (r, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 1.0), egui::Sense::hover());
+        ui.painter().rect_filled(r, egui::CornerRadius::ZERO, theme::LINE());
+        ui.add_space(3.0);
     }
 
     fn file_menu(&mut self, ui: &mut egui::Ui) {
@@ -662,31 +995,36 @@ impl App {
                 action = Some(1);
             }
             if !recent.is_empty() {
-                ui.separator();
-                ui.label(RichText::new(t("menu.recent").to_uppercase()).size(10.5).color(theme::DIM));
+                Self::menu_sep(ui);
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(10.0);
+                    ui.label(RichText::new(t("menu.recent").to_uppercase()).size(10.5).color(theme::DIM()));
+                });
+                ui.add_space(2.0);
                 for r in recent.iter().take(6) {
                     let name = std::path::Path::new(r).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| r.clone());
-                    if ui.add(egui::Button::new(name).frame(false).min_size(egui::vec2(240.0, 22.0))).on_hover_text(r).clicked() {
+                    if Self::menu_row(ui, &name, "", Some(r)) {
                         recent_pick = Some(r.clone());
                     }
                 }
             }
-            ui.separator();
+            Self::menu_sep(ui);
             if Self::menu_item(ui, t("menu.save"), "Ctrl+S") {
                 action = Some(2);
             }
             if Self::menu_item(ui, t("menu.save_as"), "Ctrl+Shift+S") {
                 action = Some(3);
             }
-            ui.separator();
+            Self::menu_sep(ui);
             if Self::menu_item(ui, t("menu.import_qxw"), "") {
                 action = Some(4);
             }
-            ui.separator();
+            Self::menu_sep(ui);
             if Self::menu_item(ui, t("menu.settings"), "Ctrl+,") {
                 action = Some(5);
             }
-            ui.separator();
+            Self::menu_sep(ui);
             if Self::menu_item(ui, t("menu.quit"), "Alt+F4") {
                 action = Some(6);
             }
@@ -716,7 +1054,7 @@ impl App {
             if Self::menu_item(ui, t("menu.handbook"), "F1") {
                 action = Some(Overlay::Handbook);
             }
-            ui.separator();
+            Self::menu_sep(ui);
             if Self::menu_item(ui, t("menu.about"), "") {
                 action = Some(Overlay::About);
             }
@@ -735,12 +1073,12 @@ impl App {
                 egui::vec2(980.0f32.min(screen.x - 80.0), 660.0f32.min(screen.y - 80.0)),
             ),
             Overlay::Handbook => (t("menu.handbook"), egui::vec2(1120.0f32.min(screen.x - 80.0), 760.0f32.min(screen.y - 80.0))),
-            Overlay::About => (t("menu.about"), egui::vec2(480.0, 330.0)),
+            Overlay::About => (t("menu.about"), egui::vec2(560.0, 330.0)),
         };
         let mut close = false;
         let frame = egui::Frame::new()
-            .fill(theme::PANEL)
-            .stroke(egui::Stroke::new(1.0_f32, theme::LINE))
+            .fill(theme::PANEL())
+            .stroke(egui::Stroke::new(1.0_f32, theme::LINE()))
             .corner_radius(egui::CornerRadius::same(3))
             .inner_margin(egui::Margin::ZERO);
         let id = egui::Id::new(("overlay", o as u8));
@@ -751,20 +1089,20 @@ impl App {
             ui.set_height(size.y);
             let (head, _) = ui.allocate_exact_size(egui::vec2(size.x, 40.0), egui::Sense::hover());
             let p = ui.painter();
-            p.rect_filled(head, egui::CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 }, theme::BG);
-            p.line_segment([head.left_bottom(), head.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE));
+            p.rect_filled(head, egui::CornerRadius { nw: 3, ne: 3, sw: 0, se: 0 }, theme::BG());
+            p.line_segment([head.left_bottom(), head.right_bottom()], egui::Stroke::new(1.0_f32, theme::LINE()));
             p.text(
                 head.left_center() + egui::vec2(16.0, 0.0),
                 Align2::LEFT_CENTER,
                 &title,
                 egui::FontId::proportional(15.0),
-                Color32::WHITE,
+                theme::STRONG(),
             );
             let xr = egui::Rect::from_center_size(head.right_center() - egui::vec2(22.0, 0.0), egui::vec2(28.0, 28.0));
             let xresp = ui.interact(xr, egui::Id::new(("overlay_x", o as u8)), egui::Sense::click());
-            let xc = if xresp.hovered() { theme::RED } else { theme::DIM };
+            let xc = if xresp.hovered() { theme::RED } else { theme::DIM() };
             if xresp.hovered() {
-                ui.painter().rect_filled(xr, theme::R, theme::CARD_HI);
+                ui.painter().rect_filled(xr, theme::R, theme::CARD_HI());
             }
             for (a, b) in [(egui::vec2(-6.0, -6.0), egui::vec2(6.0, 6.0)), (egui::vec2(-6.0, 6.0), egui::vec2(6.0, -6.0))] {
                 ui.painter().line_segment([xr.center() + a, xr.center() + b], egui::Stroke::new(1.6_f32, xc));
@@ -788,7 +1126,7 @@ impl App {
         let (blackout, mut gm, bpm, beat, running) =
             self.engine.with(|s| (s.blackout, s.grand_master, s.bpm, s.beat_phase(), s.running().iter().filter(|r| !r.releasing).count()));
         let mono = |s: String| RichText::new(s).monospace();
-        ui.label(RichText::new("BPM").size(11.0).color(theme::DIM).strong());
+        ui.label(RichText::new("BPM").size(11.0).color(theme::DIM()).strong());
         let mut b = bpm;
         if theme::tip(ui.add(egui::DragValue::new(&mut b).range(30.0..=300.0).speed(0.5).fixed_decimals(1)), "BPM", &t("master.bpm_tip"))
             .changed()
@@ -797,11 +1135,11 @@ impl App {
             self.project.bpm = b;
         }
         let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-        theme::led(ui.painter(), rect.center(), beat.fract() < 0.15, theme::ACCENT);
+        theme::led(ui.painter(), rect.center(), beat.fract() < 0.15, theme::ACCENT());
         if ui
             .add(egui::Button::new(t("master.tap")).min_size(egui::vec2(48.0, 24.0)))
             .on_hover_ui(|ui| {
-                ui.label(RichText::new(t("master.tap")).strong().color(Color32::WHITE));
+                ui.label(RichText::new(t("master.tap")).strong().color(theme::STRONG()));
                 ui.label(t("master.tap_hint"));
             })
             .clicked()
@@ -809,17 +1147,17 @@ impl App {
             self.engine.with(|s| s.tap());
         }
         ui.separator();
-        ui.label(RichText::new("GM").size(11.0).color(theme::DIM).strong()).on_hover_text(t("master.gm_hint"));
+        ui.label(RichText::new("GM").size(11.0).color(theme::DIM()).strong()).on_hover_text(t("master.gm_hint"));
         let mut g = gm * 100.0;
         ui.spacing_mut().slider_width = 200.0;
         if ui.add(egui::Slider::new(&mut g, 0.0..=100.0).show_value(false)).on_hover_text(t("master.gm_hint")).changed() {
             gm = g / 100.0;
             self.engine.with(|s| s.grand_master = gm);
         }
-        ui.label(mono(format!("{:>3.0}%", gm * 100.0)).color(if gm < 0.999 { theme::YELLOW } else { theme::TEXT }));
+        ui.label(mono(format!("{:>3.0}%", gm * 100.0)).color(if gm < 0.999 { theme::YELLOW } else { theme::TEXT() }));
         ui.separator();
-        ui.label(RichText::new(t("master.active")).size(11.0).color(theme::DIM).strong()).on_hover_text(t("master.active_tip"));
-        ui.label(mono(format!("{running:>3}")).color(if running > 0 { theme::GREEN } else { theme::DIM }))
+        ui.label(RichText::new(t("master.active")).size(11.0).color(theme::DIM()).strong()).on_hover_text(t("master.active_tip"));
+        ui.label(mono(format!("{running:>3}")).color(if running > 0 { theme::GREEN } else { theme::DIM() }))
             .on_hover_text(t("master.active_tip"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
@@ -829,10 +1167,13 @@ impl App {
             {
                 self.engine.with(|s| s.stop_all());
             }
-            let bo =
-                egui::Button::new(RichText::new(t("master.blackout")).strong().color(if blackout { Color32::WHITE } else { theme::TEXT }))
-                    .fill(if blackout { theme::RED } else { theme::CARD_HI })
-                    .min_size(egui::vec2(92.0, 26.0));
+            let bo = egui::Button::new(RichText::new(t("master.blackout")).strong().color(if blackout {
+                theme::STRONG()
+            } else {
+                theme::TEXT()
+            }))
+            .fill(if blackout { theme::RED } else { theme::CARD_HI() })
+            .min_size(egui::vec2(92.0, 26.0));
             if theme::tip(ui.add(bo), &t("master.blackout"), &t("master.blackout_tip")).clicked() {
                 self.engine.with(|s| s.blackout = !s.blackout);
             }
@@ -844,9 +1185,9 @@ impl App {
             .exact_height(22.0)
             .frame(
                 egui::Frame::new()
-                    .fill(theme::BG)
+                    .fill(theme::BG())
                     .inner_margin(egui::Margin::symmetric(8, 2))
-                    .stroke(egui::Stroke::new(1.0_f32, theme::LINE)),
+                    .stroke(egui::Stroke::new(1.0_f32, theme::LINE())),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -856,11 +1197,11 @@ impl App {
                     ui.label(
                         RichText::new(tf("status.outputs", &[("n", outs.to_string()), ("p", sent.to_string())]))
                             .size(12.0)
-                            .color(theme::DIM),
+                            .color(theme::DIM()),
                     );
-                    ui.label(RichText::new(format!("{} {:.0} Hz", t("status.engine"), fps)).size(12.0).color(theme::DIM));
+                    ui.label(RichText::new(format!("{} {:.0} Hz", t("status.engine"), fps)).size(12.0).color(theme::DIM()));
                     if inp > 0 {
-                        ui.label(RichText::new(tf("status.inputs", &[("p", inp.to_string())])).size(12.0).color(theme::DIM));
+                        ui.label(RichText::new(tf("status.inputs", &[("p", inp.to_string())])).size(12.0).color(theme::DIM()));
                     }
                     let (errs, warns) = diag::counts();
                     let issues = self.conflicts.iter().filter(|c| c.level != diag::Level::Info).count();
@@ -877,7 +1218,7 @@ impl App {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(format!("v{}", update::VERSION)).size(12.0).color(theme::DIM));
+                        ui.label(RichText::new(format!("v{}", update::VERSION)).size(12.0).color(theme::DIM()));
                         let name = self
                             .path
                             .as_ref()
@@ -943,7 +1284,7 @@ impl App {
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                     for i in &rep.imported {
-                        ui.label(RichText::new(i).color(theme::TEXT));
+                        ui.label(RichText::new(i).color(theme::TEXT()));
                     }
                     if !rep.warnings.is_empty() {
                         ui.add_space(6.0);
@@ -970,7 +1311,7 @@ impl App {
                     }
                     ui.vertical(|ui| {
                         ui.heading(t("changelog.title"));
-                        ui.label(RichText::new(tf("changelog.subtitle", &[("v", update::VERSION.to_string())])).color(theme::DIM));
+                        ui.label(RichText::new(tf("changelog.subtitle", &[("v", update::VERSION.to_string())])).color(theme::DIM()));
                     });
                 });
                 ui.separator();
@@ -1033,12 +1374,12 @@ impl App {
             });
             ui.add_space(6.0);
             egui::Frame::new()
-                .fill(theme::BG)
-                .stroke(egui::Stroke::new(1.0_f32, theme::LINE))
+                .fill(theme::BG())
+                .stroke(egui::Stroke::new(1.0_f32, theme::LINE()))
                 .corner_radius(theme::R)
                 .inner_margin(egui::Margin::same(8))
                 .show(ui, |ui| {
-                    ui.label(RichText::new(t("update.restart_note")).color(theme::ACCENT));
+                    ui.label(RichText::new(t("update.restart_note")).color(theme::ACCENT()));
                 });
             ui.add_space(6.0);
             match &state {
@@ -1049,7 +1390,7 @@ impl App {
                         *done as f32 / 1e6,
                         *total as f32 / 1e6
                     )));
-                    ui.label(RichText::new(t("update.downloading")).color(theme::DIM));
+                    ui.label(RichText::new(t("update.downloading")).color(theme::DIM()));
                 }
                 update::State::Ready { .. } => {
                     ui.label(t("update.installing"));
@@ -1138,8 +1479,9 @@ pub fn changelog_line(ui: &mut egui::Ui, e: &changelog::Entry) {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if (self.applied_scale - self.settings.ui_scale).abs() > 0.001 {
+        if (self.applied_scale - self.settings.ui_scale).abs() > 0.001 || theme::mode() != self.settings.theme.index() {
             self.applied_scale = self.settings.ui_scale;
+            theme::set_mode(self.settings.theme.index());
             theme::apply(ctx, self.settings.ui_scale);
         }
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.dirty {
@@ -1165,6 +1507,11 @@ impl eframe::App for App {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.request(Pending::Open(None));
         }
+        self.poll(ctx);
+        if self.fullscreen != self.applied_fullscreen {
+            self.applied_fullscreen = self.fullscreen;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+        }
         self.handle_keys(ctx);
         self.handle_inputs();
         let title = format!(
@@ -1177,9 +1524,11 @@ impl eframe::App for App {
             if self.dirty { " *" } else { "" }
         );
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        self.background_check(ctx);
+        self.update_bar(ctx);
         self.top_bar(ctx);
         self.status_bar(ctx);
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::same(8))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::PANEL()).inner_margin(egui::Margin::same(8))).show(ctx, |ui| {
             match self.tab {
                 Tab::Fixtures => fixtures_tab::show(self, ui),
                 Tab::Functions => functions_tab::show(self, ui),
