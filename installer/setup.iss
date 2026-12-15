@@ -32,7 +32,7 @@ SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 ChangesAssociations=yes
-LicenseFile=..\LICENSE
+LicenseFile=license.txt
 VersionInfoVersion={#AppVersion}
 VersionInfoCompany=NyrexFur
 VersionInfoProductName={#AppName}
@@ -47,8 +47,6 @@ LicenseNotAccepted=I &do not accept the agreement
 
 [CustomMessages]
 AssocTask=Open .nmdx show files with {#AppName}
-LicenseScrollHint=Scroll to the end of the license to continue.
-LicenseReadHint=You have read the whole license.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -100,7 +98,6 @@ function KillTimer(hWnd: HWND; uIDEvent: UINT): Integer;
 var
   LicenseRead: Boolean;
   ScrollTimer: UINT;
-  ScrollHint: TNewStaticText;
 
 function LicenseAtEnd: Boolean;
 var
@@ -119,10 +116,6 @@ begin
   WizardForm.LicenseAcceptedRadio.Enabled := LicenseRead;
   if not LicenseRead then
     WizardForm.LicenseAcceptedRadio.Checked := False;
-  if LicenseRead then
-    ScrollHint.Caption := CustomMessage('LicenseReadHint')
-  else
-    ScrollHint.Caption := CustomMessage('LicenseScrollHint');
 end;
 
 procedure CheckLicenseScroll(Wnd: HWND; Msg: UINT; IDEvent: UINT; Time: DWORD);
@@ -136,11 +129,6 @@ end;
 
 procedure InitializeWizard;
 begin
-  ScrollHint := TNewStaticText.Create(WizardForm);
-  ScrollHint.Parent := WizardForm.LicensePage;
-  ScrollHint.Left := WizardForm.LicenseNotAcceptedRadio.Left;
-  ScrollHint.Top := WizardForm.LicenseNotAcceptedRadio.Top + WizardForm.LicenseNotAcceptedRadio.Height + ScaleY(6);
-  ScrollHint.Font.Color := clGray;
   LicenseRead := False;
 end;
 

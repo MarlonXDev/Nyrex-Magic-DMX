@@ -248,7 +248,7 @@ fn editor(app: &mut App, ui: &mut egui::Ui) {
     egui::Grid::new("fx_ch").num_columns(3).spacing([8.0, 4.0]).striped(true).show(ui, |ui| {
         for (i, c) in f.channels.iter_mut().enumerate() {
             ui.label(RichText::new(format!("{}", f.address as usize + i)).color(theme::DIM));
-            ui.add(egui::TextEdit::singleline(&mut c.name).desired_width(150.0));
+            ui.add_sized([150.0, 20.0], egui::TextEdit::singleline(&mut c.name));
             egui::ComboBox::from_id_salt(("kind", i)).width(110.0).selected_text(t(c.kind.key())).show_ui(ui, |ui| {
                 for k in ChannelKind::ALL {
                     ui.selectable_value(&mut c.kind, k, t(k.key()));

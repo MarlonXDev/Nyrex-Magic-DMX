@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.2] - 2026-12-15
+- Änderung: Neues Logo und neues Datei-Symbol
+- Fix: Der Lizenztext im Setup bricht nicht mehr mitten im Satz um
+- Fix: Pfeil-Knöpfe zum Sortieren von Chaser-Schritten und Effekt-Fixtures wurden als leere Kästchen angezeigt
+- Fix: Kanalnamen im Fixture-Editor waren abgeschnitten
+
 ## [0.1.1] - 2026-12-15
 - Änderung: Setup nur noch auf Englisch, ohne Sprachauswahl
 - Änderung: Die Lizenz im Setup muss bis zum Ende gescrollt werden, bevor man sie annehmen kann

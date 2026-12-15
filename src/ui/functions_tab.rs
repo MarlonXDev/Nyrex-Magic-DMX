@@ -410,10 +410,10 @@ fn chaser_editor(app: &mut App, ui: &mut egui::Ui, steps: &mut Vec<ChaserStep>, 
                 .on_hover_text(t("chaser.hold_hint"));
             ui.add(egui::TextEdit::singleline(&mut s.note).desired_width(140.0));
             ui.horizontal(|ui| {
-                if i > 0 && ui.small_button("↑").clicked() {
+                if i > 0 && theme::arrow_button(ui, true).clicked() {
                     swap = Some((i, i - 1));
                 }
-                if i + 1 < n && ui.small_button("↓").clicked() {
+                if i + 1 < n && theme::arrow_button(ui, false).clicked() {
                     swap = Some((i, i + 1));
                 }
                 if ui.small_button("✖").clicked() {
@@ -562,10 +562,10 @@ fn effect_editor(app: &mut App, ui: &mut egui::Ui, e: &mut EffectParams) {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(format!("{}.", i + 1)).color(theme::DIM));
                 ui.label(app.project.fixture(*id).map(|f| f.name.clone()).unwrap_or_else(|| t("common.missing")));
-                if i > 0 && ui.small_button("↑").clicked() {
+                if i > 0 && theme::arrow_button(ui, true).clicked() {
                     swap = Some((i, i - 1));
                 }
-                if i + 1 < n && ui.small_button("↓").clicked() {
+                if i + 1 < n && theme::arrow_button(ui, false).clicked() {
                     swap = Some((i, i + 1));
                 }
                 if ui.small_button("✖").clicked() {

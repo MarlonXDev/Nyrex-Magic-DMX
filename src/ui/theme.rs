@@ -120,3 +120,18 @@ pub fn led(p: &Painter, center: Pos2, on: bool, color: Color32) {
 pub fn primary(text: impl Into<String>) -> egui::Button<'static> {
     egui::Button::new(RichText::new(text.into()).color(Color32::BLACK).strong()).fill(ACCENT)
 }
+
+pub fn arrow_button(ui: &mut egui::Ui, up: bool) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(18.0, 18.0), egui::Sense::click());
+    let p = ui.painter();
+    p.rect_filled(rect, R, if r.hovered() { CARD_HI } else { CARD });
+    p.rect_stroke(rect, R, Stroke::new(1.0_f32, LINE), egui::StrokeKind::Inside);
+    let c = rect.center();
+    let (a, b, t) = if up {
+        (Pos2::new(c.x - 4.0, c.y + 2.5), Pos2::new(c.x + 4.0, c.y + 2.5), Pos2::new(c.x, c.y - 2.5))
+    } else {
+        (Pos2::new(c.x - 4.0, c.y - 2.5), Pos2::new(c.x + 4.0, c.y - 2.5), Pos2::new(c.x, c.y + 2.5))
+    };
+    p.add(egui::Shape::convex_polygon(vec![a, b, t], if r.hovered() { Color32::WHITE } else { TEXT }, Stroke::NONE));
+    r
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.2] - 2026-12-15
+- Changed: New logo and file icon
+- Fix: The license text in the setup no longer breaks lines in the middle of a sentence
+- Fix: Arrow buttons for sorting chaser steps and effect fixtures were shown as empty boxes
+- Fix: Channel names in the fixture editor were cut off
+
 ## [0.1.1] - 2026-12-15
 - Changed: Setup is English only, without a language selection
 - Changed: The license in the setup has to be scrolled to the end before it can be accepted
