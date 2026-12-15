@@ -1,6 +1,6 @@
 [package]
 name = "nyrex-magic-dmx"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2021"
 authors = ["NyrexFur (MarlonXDev)"]
 description = "Desktop DMX lighting control with Art-Net, sACN, OSC, virtual console and QLC+ import"
@@ -33,8 +33,11 @@ if-addrs = "0.13"
 rfd = "0.15"
 dirs = "5"
 open = "5"
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 midir = "0.10"
+tiny_http = "0.12"
+qrcode = { version = "0.14", default-features = false }
+rodio = { version = "0.21", default-features = false, features = ["playback", "mp3", "wav", "flac", "vorbis", "mp4"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Security", "Win32_UI_WindowsAndMessaging", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel"] }

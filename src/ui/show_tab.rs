@@ -25,6 +25,8 @@ pub struct State {
     clipboard: Vec<(usize, Clip)>,
     rename: Option<(usize, String)>,
     snap_line: Option<f64>,
+    audio_sel: bool,
+    audio_drag: Option<(f64, f32)>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -60,6 +62,8 @@ enum LibItem {
 const HEAD_W: f32 = 200.0;
 const RULER_H: f32 = 30.0;
 const TRACK_H: f32 = 58.0;
+const AUDIO_H: f32 = 58.0;
+const AUDIO_EXT: [&str; 7] = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "mp4"];
 
 pub fn fmt_time(s: f64, frac: bool) -> String {
     let s = s.max(0.0);
@@ -112,7 +116,7 @@ fn new_show(app: &mut App) {
     let id = app.project.alloc_id();
     let n = app.project.shows.len() + 1;
     let tracks = (1..=3).map(|i| Track { name: format!("{} {i}", t("show.track")), ..Default::default() }).collect();
-    app.project.shows.push(Show { id, name: format!("{} {n}", t("show.show")), length: 3600.0, tracks });
+    app.project.shows.push(Show { id, name: format!("{} {n}", t("show.show")), length: 3600.0, tracks, audio: None });
     app.show_ui.show = Some(id);
     app.show_ui.cursor = 0.0;
     app.show_ui.scroll = 0.0;
@@ -162,7 +166,7 @@ fn color_scene(app: &mut App, color: [u8; 3], fixtures: &[u32], fid: Option<u32>
     match fid.and_then(|id| app.project.function_mut(id)) {
         Some(f) => {
             f.name = format!("{}: {name}", t("show.color_prefix"));
-            f.body = FunctionBody::Scene { values };
+            f.body = FunctionBody::Scene { values, palettes: Vec::new() };
             f.id
         }
         None => {
@@ -172,7 +176,7 @@ fn color_scene(app: &mut App, color: [u8; 3], fixtures: &[u32], fid: Option<u32>
                 name: format!("{}: {name}", t("show.color_prefix")),
                 fade_in: 0.0,
                 fade_out: 0.0,
-                body: FunctionBody::Scene { values },
+                body: FunctionBody::Scene { values, palettes: Vec::new() },
             });
             id
         }
@@ -236,6 +240,7 @@ fn clip_fill(app: &App, c: &Clip) -> Color32 {
         Some(FunctionBody::Effect(e)) if e.kind.group() == EffectGroup::Movement => Color32::from_rgb(58, 84, 168),
         Some(FunctionBody::Effect(_)) => Color32::from_rgb(112, 62, 150),
         Some(FunctionBody::Collection { .. }) => Color32::from_rgb(56, 120, 64),
+        Some(FunctionBody::PixelMap(_)) => Color32::from_rgb(150, 78, 48),
         None => Color32::from_rgb(90, 90, 96),
     }
 }
@@ -279,6 +284,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
     egui::CentralPanel::default().frame(egui::Frame::new()).show_inside(ui, |ui| timeline(app, ui));
     keys(app, ui.ctx());
+    let dropped: Vec<std::path::PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
+    if let Some(path) = dropped.into_iter().find(|p| is_audio(p)) {
+        set_audio(app, path.to_string_lossy().to_string());
+    }
 }
 
 fn toolbar(app: &mut App, ui: &mut egui::Ui) {
@@ -507,6 +516,13 @@ fn keys(app: &mut App, ctx: &egui::Context) {
             seek(app, (p + d * 10.0).max(0.0));
         }
     }
+    if app.show_ui.audio_sel && selection(app).is_empty() {
+        if ctx.input_mut(|i| {
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Delete) || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
+        }) {
+            remove_audio(app);
+        }
+    }
     if !selection(app).is_empty() {
         if ctx.input_mut(|i| {
             i.consume_key(egui::Modifiers::NONE, egui::Key::Delete) || i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)
@@ -592,8 +608,9 @@ fn library(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(4.0);
         }
         ui.add_space(6.0);
-        let groups: [(FunctionType, &str); 4] = [
+        let groups: [(FunctionType, &str); 5] = [
             (FunctionType::Effect, "ftype.effects"),
+            (FunctionType::PixelMap, "ftype.pixelmaps"),
             (FunctionType::Scene, "ftype.scenes"),
             (FunctionType::Chaser, "ftype.chasers"),
             (FunctionType::Collection, "ftype.collections"),
@@ -671,11 +688,13 @@ fn selection(app: &App) -> Vec<u32> {
 }
 
 fn select_only(app: &mut App, id: u32) {
+    app.show_ui.audio_sel = false;
     app.show_ui.selected = Some(id);
     app.show_ui.multi = vec![id];
 }
 
 fn clear_sel(app: &mut App) {
+    app.show_ui.audio_sel = false;
     app.show_ui.selected = None;
     app.show_ui.multi.clear();
 }
@@ -967,8 +986,8 @@ fn preview(app: &App, p: &egui::Painter, body: Rect, c: &Clip, scroll: f64, zoom
                 p.add(egui::Shape::line(line_a, Stroke::new(1.3_f32, Color32::from_white_alpha(190))));
             }
         }
-        Some(FunctionBody::Scene { values }) => {
-            if let Some(col) = scene_rgb(app, values) {
+        Some(FunctionBody::Scene { values, palettes }) => {
+            if let Some(col) = scene_rgb(app, &app.project.resolve_scene(values, palettes)) {
                 p.rect_filled(
                     Rect::from_min_max(Pos2::new(vis.left(), body.bottom() - 7.0), Pos2::new(vis.right(), body.bottom() - 2.0)),
                     CornerRadius::ZERO,
@@ -999,7 +1018,7 @@ fn preview(app: &App, p: &egui::Painter, body: Rect, c: &Clip, scroll: f64, zoom
                             Stroke::new(1.0_f32, Color32::from_white_alpha(70)),
                         );
                         if let Some(col) = app.project.function(st.function).and_then(|f| match &f.body {
-                            FunctionBody::Scene { values } => scene_rgb(app, values),
+                            FunctionBody::Scene { values, palettes } => scene_rgb(app, &app.project.resolve_scene(values, palettes)),
                             _ => None,
                         }) {
                             let w = (((st.fade + st.hold) as f64 * unit) * zoom as f64) as f32;
@@ -1040,7 +1059,7 @@ fn timeline(app: &mut App, ui: &mut egui::Ui) {
     let to_x = |s: f64| lane_x + ((s - scroll) * zoom as f64) as f32;
     let to_s = |x: f32| scroll + ((x - lane_x) / zoom) as f64;
     let tracks_top = rect.top() + RULER_H;
-    let bottom = rect.bottom() - 30.0;
+    let bottom = rect.bottom() - 30.0 - AUDIO_H;
     let track_area_h = bottom - tracks_top;
     let content_h = show.tracks.len() as f32 * TRACK_H + 48.0;
     app.show_ui.vscroll = app.show_ui.vscroll.clamp(0.0, (content_h - track_area_h).max(0.0));
@@ -1321,15 +1340,16 @@ fn timeline(app: &mut App, ui: &mut egui::Ui) {
             app.touch();
         }
     }
+    audio_lane(app, ui, si, rect, lane_x, bottom, &to_x, &to_s, pos);
     let end_x = to_x(show.length);
     if end_x < rect.right() {
         p.rect_filled(
-            Rect::from_min_max(Pos2::new(end_x.max(lane_x), tracks_top), Pos2::new(rect.right(), bottom)),
+            Rect::from_min_max(Pos2::new(end_x.max(lane_x), tracks_top), Pos2::new(rect.right(), bottom + AUDIO_H)),
             CornerRadius::ZERO,
             Color32::from_black_alpha(110),
         );
     }
-    p.line_segment([Pos2::new(lane_x, rect.top()), Pos2::new(lane_x, bottom)], Stroke::new(1.0_f32, theme::n(14, 14, 16)));
+    p.line_segment([Pos2::new(lane_x, rect.top()), Pos2::new(lane_x, bottom + AUDIO_H)], Stroke::new(1.0_f32, theme::n(14, 14, 16)));
 
     let bar = Rect::from_min_max(Pos2::new(lane_x, rect.bottom() - 22.0), Pos2::new(rect.right() - 8.0, rect.bottom() - 10.0));
     p.rect_filled(bar, CornerRadius::same(6), theme::n(30, 30, 34));
@@ -1363,8 +1383,8 @@ fn timeline(app: &mut App, ui: &mut egui::Ui) {
     if let Some(sx) = app.show_ui.snap_line {
         let x = to_x(sx);
         if x >= lane_x {
-            p.line_segment([Pos2::new(x, tracks_top), Pos2::new(x, bottom)], Stroke::new(1.0_f32, theme::ACCENT()));
-            for (y, d) in [(tracks_top, 1.0), (bottom, -1.0)] {
+            p.line_segment([Pos2::new(x, tracks_top), Pos2::new(x, bottom + AUDIO_H)], Stroke::new(1.0_f32, theme::ACCENT()));
+            for (y, d) in [(tracks_top, 1.0), (bottom + AUDIO_H, -1.0)] {
                 p.add(egui::Shape::convex_polygon(
                     vec![Pos2::new(x - 5.0, y), Pos2::new(x + 5.0, y), Pos2::new(x, y + 6.0 * d)],
                     theme::ACCENT(),
@@ -1375,7 +1395,7 @@ fn timeline(app: &mut App, ui: &mut egui::Ui) {
     }
     let px = to_x(pos);
     if px >= lane_x && px <= rect.right() {
-        p.line_segment([Pos2::new(px, tracks_top), Pos2::new(px, bottom)], Stroke::new(1.0_f32, theme::BLUE));
+        p.line_segment([Pos2::new(px, tracks_top), Pos2::new(px, bottom + AUDIO_H)], Stroke::new(1.0_f32, theme::BLUE));
         p.add(egui::Shape::convex_polygon(
             vec![
                 Pos2::new(px - 7.0, rect.top() + 12.0),
@@ -1745,6 +1765,10 @@ fn ctx_cursor(ui: &egui::Ui, c: egui::CursorIcon) {
 
 fn inspector(app: &mut App, ui: &mut egui::Ui) {
     let count = selection(app).len();
+    if count == 0 && app.show_ui.audio_sel {
+        audio_inspector(app, ui);
+        return;
+    }
     if count > 1 {
         ui.heading(tf("show.n_selected", &[("n", count.to_string())]));
         ui.add_space(6.0);
@@ -1898,4 +1922,405 @@ fn inspector(app: &mut App, ui: &mut egui::Ui) {
         }
         app.touch();
     }
+}
+
+fn is_audio(p: &std::path::Path) -> bool {
+    p.extension().and_then(|e| e.to_str()).map(|e| AUDIO_EXT.contains(&e.to_ascii_lowercase().as_str())).unwrap_or(false)
+}
+
+pub fn resolve_audio(app: &App, raw: &str) -> String {
+    if raw.is_empty() || std::path::Path::new(raw).exists() {
+        return raw.to_string();
+    }
+    if let (Some(dir), Some(name)) = (app.path.as_ref().and_then(|p| p.parent()), std::path::Path::new(raw).file_name()) {
+        let near = dir.join(name);
+        if near.exists() {
+            return near.to_string_lossy().to_string();
+        }
+    }
+    raw.to_string()
+}
+
+fn set_audio(app: &mut App, path: String) {
+    let Some(si) = current(app) else { return };
+    push_undo(app);
+    let keep = app.project.shows[si].audio.clone();
+    app.audio_lib.forget(&path);
+    app.project.shows[si].audio = Some(crate::model::AudioTrack {
+        path,
+        offset: keep.as_ref().map(|a| a.offset).unwrap_or(0.0),
+        volume: keep.as_ref().map(|a| a.volume).unwrap_or(1.0),
+        mute: false,
+    });
+    clear_sel(app);
+    app.show_ui.audio_sel = true;
+    app.player.retry();
+    app.touch();
+}
+
+fn pick_audio(app: &mut App) {
+    let file = rfd::FileDialog::new().add_filter(t("show.audio_files"), &AUDIO_EXT).pick_file();
+    if let Some(f) = file {
+        set_audio(app, f.to_string_lossy().to_string());
+    }
+}
+
+fn remove_audio(app: &mut App) {
+    let Some(si) = current(app) else { return };
+    if app.project.shows[si].audio.is_none() {
+        return;
+    }
+    push_undo(app);
+    app.project.shows[si].audio = None;
+    app.show_ui.audio_sel = false;
+    app.player.stop();
+    app.touch();
+}
+
+fn audio_duration(app: &mut App, path: &str) -> Option<f64> {
+    match app.audio_lib.get(path) {
+        crate::audio::Load::Ready(w) => Some(w.duration),
+        _ => None,
+    }
+}
+
+pub fn audio_sync(app: &mut App) {
+    let playing = app.engine.with(|s| s.show_playing().and_then(|id| s.show_position(id).map(|p| (id, p))));
+    let want = playing.and_then(|(id, pos)| {
+        let a = app.project.shows.iter().find(|s| s.id == id)?.audio.clone()?;
+        if a.mute || a.path.is_empty() {
+            return None;
+        }
+        let path = resolve_audio(app, &a.path);
+        let dur = match app.audio_lib.get(&path) {
+            crate::audio::Load::Ready(w) => w.duration,
+            crate::audio::Load::Loading => f64::INFINITY,
+            crate::audio::Load::Failed(_) => return None,
+        };
+        let fp = pos - a.offset;
+        if fp < 0.0 || fp >= dur {
+            return None;
+        }
+        Some((id, path, fp, pos, a.volume, a.offset))
+    });
+    let Some((id, path, fp, pos, vol, off)) = want else {
+        if app.player.playing().is_some() {
+            app.player.stop();
+        }
+        return;
+    };
+    let current = if app.player.playing() == Some(path.as_str()) { app.player.position() } else { None };
+    match current {
+        Some(ap) if (fp - ap).abs() <= 0.25 => {
+            let d = ap - fp;
+            if d.abs() > 0.012 {
+                app.engine.with(|s| s.show_nudge(id, pos + d * 0.35));
+            }
+            app.player.set_volume(vol);
+            let _ = off;
+        }
+        _ => app.player.play(&path, fp, vol),
+    }
+    if std::env::var_os("NMDX_AUDIO_DEBUG").is_some() {
+        eprintln!("audio show={pos:.3} file={fp:.3} player={:?} err={:?}", app.player.position(), app.player.error);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn audio_lane(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    si: usize,
+    rect: Rect,
+    lane_x: f32,
+    top: f32,
+    to_x: &dyn Fn(f64) -> f32,
+    to_s: &dyn Fn(f32) -> f64,
+    playhead: f64,
+) {
+    let head = Rect::from_min_max(Pos2::new(rect.left(), top), Pos2::new(lane_x, top + AUDIO_H));
+    let lane = Rect::from_min_max(Pos2::new(lane_x, top), Pos2::new(rect.right(), top + AUDIO_H));
+    let p = ui.painter_at(Rect::from_min_max(head.min, lane.max));
+    let sel = app.show_ui.audio_sel && selection(app).is_empty();
+    p.line_segment([Pos2::new(rect.left(), top), Pos2::new(rect.right(), top)], Stroke::new(1.0_f32, theme::LINE()));
+    p.rect_filled(lane, CornerRadius::ZERO, theme::n(18, 18, 21));
+    p.rect_filled(head, CornerRadius::ZERO, theme::n(34, 34, 38));
+    let audio = app.project.shows[si].audio.clone();
+    let badge = Rect::from_min_size(Pos2::new(head.left() + 8.0, head.center().y - 11.0), Vec2::new(30.0, 22.0));
+    p.rect_filled(badge, theme::R, if sel { theme::GREEN } else { theme::n(52, 52, 58) });
+    p.text(badge.center(), Align2::CENTER_CENTER, "A", FontId::proportional(11.5), if sel { Color32::WHITE } else { theme::TEXT() });
+    let eye = Pos2::new(head.left() + 54.0, head.center().y);
+    let muted = audio.as_ref().map(|a| a.mute).unwrap_or(false);
+    if audio.is_some() {
+        icon_eye(&p, eye, !muted, if muted { theme::DIM() } else { theme::TEXT() });
+    }
+    let name = audio
+        .as_ref()
+        .and_then(|a| std::path::Path::new(&a.path).file_name().map(|n| n.to_string_lossy().to_string()))
+        .unwrap_or_else(|| t("show.audio"));
+    let name_r = Rect::from_min_max(Pos2::new(head.left() + 70.0, head.top()), Pos2::new(head.right() - 6.0, head.bottom()));
+    let hp = ui.painter_at(name_r);
+    hp.text(
+        Pos2::new(name_r.left(), head.center().y - 7.0),
+        Align2::LEFT_CENTER,
+        t("show.audio"),
+        FontId::proportional(12.5),
+        theme::STRONG(),
+    );
+    if audio.is_some() {
+        hp.text(Pos2::new(name_r.left(), head.center().y + 9.0), Align2::LEFT_CENTER, &name, FontId::proportional(11.0), theme::DIM());
+    }
+    let head_r = ui.interact(head, egui::Id::new("show_audio_head"), Sense::click());
+    let eye_r = ui.interact(Rect::from_center_size(eye, Vec2::splat(18.0)), egui::Id::new("show_audio_eye"), Sense::click());
+    if audio.is_some() && eye_r.clicked() {
+        push_undo(app);
+        if let Some(a) = app.project.shows[si].audio.as_mut() {
+            a.mute = !a.mute;
+        }
+        app.touch();
+    }
+    if head_r.clicked() {
+        clear_sel(app);
+        app.show_ui.audio_sel = audio.is_some();
+        if audio.is_none() {
+            pick_audio(app);
+        }
+    }
+    let lp = ui.painter_at(lane);
+    let lane_r = ui.interact(lane, egui::Id::new("show_audio_lane"), Sense::click());
+    let Some(a) = audio else {
+        let r = lane_r;
+        let col = if r.hovered() { theme::TEXT() } else { theme::DIM() };
+        lp.rect_stroke(
+            lane.shrink(6.0),
+            theme::R,
+            Stroke::new(1.0_f32, if r.hovered() { theme::LINE() } else { theme::n(34, 34, 38) }),
+            StrokeKind::Inside,
+        );
+        lp.text(lane.center(), Align2::CENTER_CENTER, t("show.audio_empty"), FontId::proportional(12.0), col);
+        if r.clicked() {
+            pick_audio(app);
+        }
+        return;
+    };
+    let path = resolve_audio(app, &a.path);
+    let load = app.audio_lib.get(&path);
+    let dur = match &load {
+        crate::audio::Load::Ready(w) => w.duration,
+        _ => 30.0,
+    };
+    let x0 = to_x(a.offset);
+    let x1 = to_x(a.offset + dur);
+    let body = Rect::from_min_max(Pos2::new(x0, lane.top() + 4.0), Pos2::new(x1.max(x0 + 3.0), lane.bottom() - 4.0));
+    let base = if muted { theme::n(60, 60, 66) } else { theme::GREEN };
+    lp.rect_filled(body, theme::R, base.gamma_multiply(if sel { 0.32 } else { 0.2 }));
+    lp.rect_stroke(
+        body,
+        theme::R,
+        Stroke::new(if sel { 1.5_f32 } else { 1.0_f32 }, base.gamma_multiply(if sel { 1.0_f32 } else { 0.6_f32 })),
+        StrokeKind::Inside,
+    );
+    match &load {
+        crate::audio::Load::Ready(w) => {
+            let vis_l = body.left().max(lane.left());
+            let vis_r = body.right().min(lane.right());
+            let mid = body.center().y;
+            let half = body.height() / 2.0 - 3.0;
+            let wave_col = base.gamma_multiply(if muted { 0.6 } else { 0.95 });
+            let mut x = vis_l;
+            while x < vis_r {
+                let ta = to_s(x) - a.offset;
+                let tb = to_s(x + 2.0) - a.offset;
+                let v = w.peak(ta.max(0.0), tb.max(0.0)) * a.volume.min(1.0).max(0.15);
+                let h = (v * half).max(0.5);
+                lp.line_segment([Pos2::new(x, mid - h), Pos2::new(x, mid + h)], Stroke::new(1.0_f32, wave_col));
+                x += 2.0;
+            }
+        }
+        crate::audio::Load::Loading => {
+            lp.text(
+                Pos2::new(body.left().max(lane.left()) + 8.0, body.center().y),
+                Align2::LEFT_CENTER,
+                t("show.audio_loading"),
+                FontId::proportional(11.5),
+                theme::DIM(),
+            );
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        crate::audio::Load::Failed(e) => {
+            let msg =
+                if std::path::Path::new(&path).exists() { tf("show.audio_failed", &[("e", e.clone())]) } else { t("show.audio_missing") };
+            lp.text(Pos2::new(lane.left() + 8.0, lane.center().y), Align2::LEFT_CENTER, msg, FontId::proportional(11.5), theme::RED);
+        }
+    }
+    let label_x = body.left().max(lane.left()) + 6.0;
+    lp.text(Pos2::new(label_x, body.top() + 8.0), Align2::LEFT_CENTER, &name, FontId::proportional(10.5), theme::TEXT());
+    let r = ui.interact(body.intersect(lane), egui::Id::new("show_audio_body"), Sense::click_and_drag());
+    if r.hovered() {
+        ctx_cursor(ui, egui::CursorIcon::Grab);
+    }
+    if r.drag_started() {
+        push_undo(app);
+        clear_sel(app);
+        app.show_ui.audio_sel = true;
+        app.show_ui.audio_drag = Some((a.offset, r.interact_pointer_pos().map(|q| q.x).unwrap_or(0.0)));
+    }
+    if let (Some((start, sx)), Some(q)) = (app.show_ui.audio_drag, r.interact_pointer_pos()) {
+        if r.dragged() {
+            ctx_cursor(ui, egui::CursorIcon::Grabbing);
+            let mut off = start + (to_s(q.x) - to_s(sx));
+            app.show_ui.snap_line = None;
+            if app.show_ui.snap {
+                let tol = (to_s(lane_x + 8.0) - to_s(lane_x)).abs();
+                let mut cands = vec![0.0, playhead];
+                for tr in &app.project.shows[si].tracks {
+                    for c in &tr.clips {
+                        cands.push(c.start);
+                    }
+                }
+                if let Some(best) =
+                    cands.into_iter().filter(|c| (off - c).abs() <= tol).min_by(|x, y| (off - x).abs().total_cmp(&(off - y).abs()))
+                {
+                    off = best;
+                    app.show_ui.snap_line = Some(best);
+                }
+            }
+            if let Some(au) = app.project.shows[si].audio.as_mut() {
+                au.offset = off;
+            }
+        }
+    }
+    if r.drag_stopped() {
+        app.show_ui.audio_drag = None;
+        app.show_ui.snap_line = None;
+        app.touch();
+    }
+    if r.clicked() {
+        clear_sel(app);
+        app.show_ui.audio_sel = true;
+    }
+    let menu = |ui: &mut egui::Ui, app: &mut App| {
+        if ui.button(t("show.audio_replace")).clicked() {
+            ui.close_menu();
+            pick_audio(app);
+        }
+        if ui.button(t("show.audio_at_playhead")).clicked() {
+            ui.close_menu();
+            push_undo(app);
+            if let Some(au) = app.project.shows[si].audio.as_mut() {
+                au.offset = playhead;
+            }
+            app.touch();
+        }
+        if ui.button(t("show.audio_fit")).clicked() {
+            ui.close_menu();
+            push_undo(app);
+            let end = app.project.shows[si].audio.as_ref().map(|a| a.offset + dur).unwrap_or(0.0);
+            if end > 1.0 {
+                app.project.shows[si].length = end;
+            }
+            app.touch();
+        }
+        ui.separator();
+        if ui.button(RichText::new(t("show.audio_remove")).color(theme::RED)).clicked() {
+            ui.close_menu();
+            remove_audio(app);
+        }
+    };
+    r.context_menu(|ui| menu(ui, app));
+    lane_r.context_menu(|ui| menu(ui, app));
+    if lane_r.clicked() {
+        clear_sel(app);
+    }
+}
+
+fn audio_inspector(app: &mut App, ui: &mut egui::Ui) {
+    let Some(si) = current(app) else { return };
+    let Some(a) = app.project.shows[si].audio.clone() else {
+        app.show_ui.audio_sel = false;
+        return;
+    };
+    let path = resolve_audio(app, &a.path);
+    let dur = audio_duration(app, &path);
+    ui.horizontal(|ui| {
+        ui.heading(t("show.audio"));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if theme::close_x(ui, "show_audio_x").clicked() {
+                clear_sel(app);
+            }
+        });
+    });
+    ui.add_space(4.0);
+    let name = std::path::Path::new(&a.path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    ui.label(RichText::new(name).color(theme::STRONG()));
+    ui.label(RichText::new(&a.path).size(11.0).color(theme::DIM()));
+    ui.add_space(8.0);
+    let mut b = a.clone();
+    egui::Grid::new("show_audio_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+        ui.label(t("show.audio_length"));
+        ui.label(dur.map(|d| fmt_time(d, true)).unwrap_or_else(|| t("show.audio_loading")));
+        ui.end_row();
+        ui.label(t("show.audio_start"));
+        ui.add(egui::DragValue::new(&mut b.offset).speed(0.01).range(-36000.0..=36000.0).suffix(" s").fixed_decimals(2));
+        ui.end_row();
+        ui.label(t("show.audio_volume"));
+        let mut pct = b.volume * 100.0;
+        if ui.add(egui::Slider::new(&mut pct, 0.0..=150.0).suffix(" %").fixed_decimals(0)).changed() {
+            b.volume = pct / 100.0;
+        }
+        ui.end_row();
+        ui.label(t("show.audio_mute"));
+        ui.checkbox(&mut b.mute, "");
+        ui.end_row();
+    });
+    if b != a {
+        if let Some(au) = app.project.shows[si].audio.as_mut() {
+            *au = b;
+        }
+        app.touch();
+    }
+    ui.add_space(10.0);
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(t("show.audio_at_playhead")).clicked() {
+            let ph = position(app);
+            push_undo(app);
+            if let Some(au) = app.project.shows[si].audio.as_mut() {
+                au.offset = ph;
+            }
+            app.touch();
+        }
+        if ui.button(t("show.audio_at_zero")).clicked() {
+            push_undo(app);
+            if let Some(au) = app.project.shows[si].audio.as_mut() {
+                au.offset = 0.0;
+            }
+            app.touch();
+        }
+        if let Some(d) = dur {
+            if ui.button(t("show.audio_fit")).clicked() {
+                push_undo(app);
+                app.project.shows[si].length = (a.offset + d).max(1.0);
+                app.touch();
+            }
+        }
+    });
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        if ui.button(t("show.audio_replace")).clicked() {
+            pick_audio(app);
+        }
+        if ui.add(egui::Button::new(RichText::new(t("show.audio_remove")).color(theme::RED))).clicked() {
+            remove_audio(app);
+        }
+    });
+    if let Some(e) = &app.player.error {
+        ui.add_space(10.0);
+        ui.label(RichText::new(tf("show.audio_device_error", &[("e", e.clone())])).color(theme::YELLOW).size(11.5));
+        if ui.button(t("show.audio_retry")).clicked() {
+            app.player.retry();
+            app.player.error = None;
+        }
+    }
+    ui.add_space(12.0);
+    theme::hint(ui, &t("show.audio_hint"));
 }

@@ -35,12 +35,15 @@ By default the program looks for a new version on every start and quietly every 
 ## What it can do
 
 - **Fixtures.** Generic dimmers, RGB, RGBW, RGBA, RGBWAUV, moving heads, strobes, fog, VRSL movers and static lights, your own fixtures in the program's own `.nmdxf` format (plain JSON, easy to share) or as QLC+ `.qxf` files, and the whole QLC+ library on your PC, grouped by manufacturer with favorites. Every channel type has its own icon and can be changed per fixture.
-- **Scenes, chasers, collections.** Fades in and out, chaser steps with fade and hold in seconds or beats, loop, ping-pong, single shot and random order.
+- **Scenes, chasers, cue lists, collections.** Fades in and out, chaser steps with fade and hold in seconds or beats, loop, ping-pong, single shot and random order. Any step can wait for GO, so a chaser works as a theatre-style cue list with a big GO button, Back, a progress bar and the next cue marked (Ctrl+G).
+- **Palettes.** Store colors, positions, beam settings and intensities from the desk as palettes. Scenes and console buttons use them, so changing a palette once changes every look that uses it.
+- **Pixel mapping.** Place RGB lights on a grid and play rainbow, gradient, wave, rings, plasma, moving bar, sparkle, rain, fire or a picture over them, with BPM sync and a live preview.
 - **55 effects and an effect gallery.** Ballyhoo, chaos, swing, circle fan, sweeps, waves, crossing beams, spiral, scanner, strobe bursts, a 16-beat build-up, chases, sparkle, fire, rainbow, gradient waves, police and more, with spread across fixtures, BPM sync and a live preview. The gallery shows 45+ ready-made effects with a moving preview and creates one with the fitting fixtures in one click. Effects turn their light on by themselves, so a movement never runs in the dark.
 - **3D stage.** See your lights in 3D: moving heads turn live, colors and beams follow the output, and light pools show where every light points. Load your venue or VRChat world as FBX, glTF/GLB or OBJ and the lights light it up. To share a stage without handing out the FBX, turn it into an encrypted `.nmdxstage` file, optionally with a password. The view also opens as its own window for a second screen, with full screen.
-- **Show timeline.** Plan a set of one, two or three hours like in a video editor: tracks with mute and lock, clips for scenes, chasers, effects and colors that you drag across time and tracks, fade handles, multi-select, cut, copy and paste, undo, snapping, zoom and scrubbing. Every clip shows a preview of its colors, levels or movement. The show plays together with the live console.
+- **Show timeline.** Plan a set of one, two or three hours like in a video editor: tracks with mute and lock, clips for scenes, chasers, effects and colors that you drag across time and tracks, fade handles, multi-select, cut, copy and paste, undo, snapping, zoom and scrubbing. Every clip shows a preview of its colors, levels or movement. Add the song as an audio track (MP3, WAV, FLAC, OGG, M4A) with its waveform, and the lights stay in time with the music. The show plays together with the live console.
 - **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads with fan and saved positions, speed dials, clocks and countdowns, frames and solo frames, color pickers and cue lists. Every widget can get a hotkey and can be learned to a MIDI pad or fader, an OSC message or a DMX input. Pages are endless: move around with the right mouse button. Edit mode has copy, paste, duplicate, undo and redo.
 - **Presets.** Ready-made rows for brightness, colors, positions, movements and effects, or a complete preset page, built from the fixtures of your show. The last action wins, so presets and effects never block each other.
+- **Web remote.** Control the program from a phone or tablet in the same network, in the browser, nothing to install: console pages, cue lists with GO, show transport, Grand Master, BPM and blackout. QR code to connect, optional PIN, Light, Dark and Midnight designs.
 - **MIDI controllers.** APC mini, Launchpad, X-Touch or any fader box: switch it on, teach the pads, and they light up while their function runs. A universe can also take MIDI in or send it out, like the MIDI plugin of QLC+.
 - **Outputs and inputs.** Art-Net, E1.31 (sACN, unicast or multicast), OSC, MIDI and loopback, several outputs per universe, as many universes as you need. Inputs can be mixed into a universe. An overview shows every universe, network adapter, MIDI device and loopback line, and whether your controllers are ready.
 - **Live tools.** Simple desk with all 512 faders of a universe, a frame and channel icons for every fixture, typed values in 0–255 or percent and a jump to any channel, a monitor with fixture categories, tap tempo, Grand Master, blackout and stop all.
@@ -50,6 +53,10 @@ By default the program looks for a new version on every start and quietly every 
 
 <p align="center">
   <img src="docs/screenshot-stage.png" alt="The 3D stage with moving heads, washes and pars and their beams" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/screenshot-remote.png" alt="The web remote on a tablet and a phone: console page and cue list with GO" width="100%">
 </p>
 
 <p align="center">
@@ -87,6 +94,7 @@ HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.
 | `Ctrl+N` / `Ctrl+O` | New show / open a show |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / save as |
 | `Ctrl+Backspace` | Stop the last started function |
+| `Ctrl+G` / `Ctrl+Shift+G` | GO / back on the last used cue list |
 | `Ctrl+1` … `Ctrl+5` | Console page 1 to 5 |
 | `F2` … `F9` | Switch between the tabs |
 | `Shift+F9` | Open or close the stage window (`F11` there: full screen) |

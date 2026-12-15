@@ -364,7 +364,7 @@ fn delete_fixture(app: &mut App, id: u32) {
     app.project.fixtures.retain(|f| f.id != id);
     for f in app.project.functions.iter_mut() {
         match &mut f.body {
-            FunctionBody::Scene { values } => values.retain(|v| v.fixture != id),
+            FunctionBody::Scene { values, .. } => values.retain(|v| v.fixture != id),
             FunctionBody::Effect(e) => e.fixtures.retain(|x| *x != id),
             _ => {}
         }

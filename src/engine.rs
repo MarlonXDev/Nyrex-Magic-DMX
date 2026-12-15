@@ -123,6 +123,7 @@ pub struct Shared {
     rng: u64,
     last_project: Option<Arc<Project>>,
     pub show: Option<ShowState>,
+    pub last_cue: Option<u32>,
 }
 
 impl Shared {
@@ -281,6 +282,44 @@ impl Shared {
         }
     }
 
+    pub fn cue_go(&mut self, delta: i32) {
+        let fid = self
+            .last_cue
+            .filter(|f| self.is_running(*f))
+            .or_else(|| {
+                let p = self.last_project.clone()?;
+                self.runs
+                    .iter()
+                    .rev()
+                    .find(|r| r.parent.is_none() && matches!(p.function(r.fid).map(|f| &f.body), Some(FunctionBody::Chaser { .. })))
+                    .map(|r| r.fid)
+            })
+            .or(self.last_cue);
+        if let Some(f) = fid {
+            self.step(f, delta);
+        }
+    }
+
+    pub fn cue_state(&self, fid: u32) -> Option<(usize, f32, bool)> {
+        let r = self.runs.iter().find(|r| r.fid == fid)?;
+        let p = self.last_project.as_ref()?;
+        let Some(FunctionBody::Chaser { steps, bpm_mode, .. }) = p.function(fid).map(|f| &f.body) else { return None };
+        let st = steps.get(r.step.min(steps.len().saturating_sub(1)))?;
+        let scale = if *bpm_mode { 60.0 / self.bpm.max(1.0) } else { 1.0 };
+        let dur = if st.go { st.fade.max(0.0) } else { st.fade.max(0.0) + st.hold.max(0.0) } * scale;
+        let el = (self.time() - r.step_start) as f32;
+        let prog = if dur > 0.0 { (el / dur).clamp(0.0, 1.0) } else { 1.0 };
+        let waiting = (st.go || dur <= 0.0) && el >= st.fade.max(0.0) * scale;
+        Some((r.step, prog, waiting))
+    }
+
+    pub fn show_nudge(&mut self, id: u32, pos: f64) {
+        let t = self.time();
+        if let Some(s) = self.show.as_mut().filter(|s| s.id == id && s.playing) {
+            s.origin = t - pos.max(0.0);
+        }
+    }
+
     pub fn show_stop(&mut self) {
         self.show = None;
         self.runs.retain(|r| r.show_level.is_none());
@@ -376,6 +415,7 @@ impl Shared {
         if steps.is_empty() {
             return;
         }
+        self.last_cue = Some(fid);
         if !self.is_running(fid) {
             self.start(fid);
             return;
@@ -389,6 +429,7 @@ impl Shared {
     }
 
     pub fn goto_step(&mut self, fid: u32, step: usize) {
+        self.last_cue = Some(fid);
         if !self.is_running(fid) {
             self.start(fid);
         }
@@ -513,8 +554,9 @@ impl Shared {
             let gain = self.intensity.get(&r.fid).copied().unwrap_or(1.0);
             let level = r.level;
             match &func.body {
-                FunctionBody::Scene { values } => {
-                    write_scene(&compiled, &mut out, &mut touched, values, level, gain, None, 1.0);
+                FunctionBody::Scene { values, palettes } => {
+                    let values = project.resolve_scene(values, palettes);
+                    write_scene(&compiled, &mut out, &mut touched, &values, level, gain, None, 1.0);
                 }
                 FunctionBody::Chaser { steps, order, bpm_mode } => {
                     if steps.is_empty() {
@@ -533,7 +575,7 @@ impl Shared {
                         Some(pv) if a < 1.0 => write_scene(&compiled, &mut out, &mut touched, &cur_vals, level, gain, Some(&pv), a),
                         _ => write_scene(&compiled, &mut out, &mut touched, &cur_vals, level, gain, None, 1.0),
                     }
-                    if r.state == RunState::On && dur > 0.0 && elapsed >= dur {
+                    if r.state == RunState::On && !st.go && dur > 0.0 && elapsed >= dur {
                         let n = steps.len();
                         let run = &mut self.runs[ri];
                         run.prev_step = Some(cur);
@@ -580,6 +622,21 @@ impl Shared {
                     }
                 }
                 FunctionBody::Collection { .. } => {}
+                FunctionBody::PixelMap(pm) => {
+                    let ph = crate::pixelmap::phase(pm, (t - r.start) * self.speed_mul.get(&r.fid).copied().unwrap_or(1.0) as f64, beat);
+                    let img = if pm.pattern == crate::model::PixelPattern::Image { crate::pixelmap::image(&pm.image) } else { None };
+                    let mut ep = crate::model::EffectParams::new(crate::model::EffectKind::Rainbow);
+                    ep.use_white = pm.use_white;
+                    for row in 0..pm.rows as usize {
+                        for col in 0..pm.cols as usize {
+                            let Some(fid) = pm.cell(col, row) else { continue };
+                            let Some(fx) = compiled.fixtures.get(&fid) else { continue };
+                            let c = crate::pixelmap::sample(pm, col, row, ph, img.as_deref());
+                            let s = effects::Sample { intensity: pm.open_dimmer.then_some(1.0), rgb: Some(c), pan: None, tilt: None };
+                            write_sample(fx, &mut out, &mut touched, s, &ep, level, gain);
+                        }
+                    }
+                }
             }
         }
         for (fid, level, group, open) in fallback {
@@ -668,7 +725,7 @@ impl Shared {
 
 fn scene_values(project: &Project, fid: u32) -> Vec<SceneValue> {
     match project.function(fid).map(|f| &f.body) {
-        Some(FunctionBody::Scene { values }) => values.clone(),
+        Some(FunctionBody::Scene { values, palettes }) => project.resolve_scene(values, palettes).into_owned(),
         _ => Vec::new(),
     }
 }
@@ -836,6 +893,7 @@ impl Engine {
             rng: 0x2545_F491_4F6C_DD1D ^ crate::diag::now_secs(),
             last_project: None,
             show: None,
+            last_cue: None,
         };
         shared.set_project(project);
         let shared = Arc::new(Mutex::new(shared));
@@ -964,6 +1022,7 @@ pub fn test_shared(project: Project) -> Shared {
         rng: 1,
         last_project: None,
         show: None,
+        last_cue: None,
     };
     s.set_project(Arc::new(project));
     s
@@ -1007,6 +1066,7 @@ mod tests {
             fade_out: 0.0,
             body: FunctionBody::Scene {
                 values: vec![SceneValue { fixture: 1, channel: 0, value: 255 }, SceneValue { fixture: 1, channel: 1, value: 200 }],
+                palettes: Vec::new(),
             },
         });
         p.functions.push(Function {
@@ -1014,12 +1074,64 @@ mod tests {
             name: "Dim".into(),
             fade_in: 0.0,
             fade_out: 0.0,
-            body: FunctionBody::Scene { values: vec![SceneValue { fixture: 1, channel: 0, value: 100 }] },
+            body: FunctionBody::Scene { values: vec![SceneValue { fixture: 1, channel: 0, value: 100 }], palettes: Vec::new() },
         });
         let mut fx = EffectParams::new(EffectKind::Circle);
         fx.fixtures = vec![2];
         p.functions.push(Function { id: 12, name: "Circle".into(), fade_in: 0.0, fade_out: 0.0, body: FunctionBody::Effect(fx) });
         p
+    }
+
+    #[test]
+    fn chaser_waits_for_go() {
+        let mut p = project();
+        let st = |function: u32, go: bool| ChaserStep { function, fade: 0.0, hold: 0.01, note: String::new(), go };
+        p.functions.push(Function {
+            id: 20,
+            name: "Cues".into(),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            body: FunctionBody::Chaser { steps: vec![st(10, false), st(11, true), st(10, false)], order: RunOrder::Loop, bpm_mode: false },
+        });
+        let mut s = test_shared(p);
+        s.step(20, 1);
+        s.tick(&[]);
+        assert_eq!(s.current_step(20), Some(0));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        s.tick(&[]);
+        assert_eq!(s.current_step(20), Some(1));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        s.tick(&[]);
+        assert_eq!(s.current_step(20), Some(1));
+        assert!(s.cue_state(20).unwrap().2);
+        s.cue_go(1);
+        s.tick(&[]);
+        assert_eq!(s.current_step(20), Some(2));
+        s.cue_go(-1);
+        assert_eq!(s.current_step(20), Some(1));
+    }
+
+    #[test]
+    fn pixel_map_paints_grid() {
+        let mut p = project();
+        let mut f3 = p.fixtures[0].clone();
+        f3.id = 3;
+        f3.address = 40;
+        p.fixtures.push(f3);
+        let mut pm = PixelMapParams::default();
+        pm.resize(2, 1);
+        pm.cells = vec![Some(1), Some(3)];
+        pm.pattern = PixelPattern::Rainbow;
+        pm.speed = 0.0;
+        p.functions.push(Function { id: 30, name: "PX".into(), fade_in: 0.0, fade_out: 0.0, body: FunctionBody::PixelMap(pm) });
+        let mut s = test_shared(p);
+        s.start(30);
+        s.tick(&[]);
+        let a: Vec<u8> = s.output[0][0..4].to_vec();
+        let b: Vec<u8> = s.output[0][39..43].to_vec();
+        assert!(a.iter().any(|v| *v > 0), "{a:?}");
+        assert!(b.iter().any(|v| *v > 0), "{b:?}");
+        assert_ne!(a, b);
     }
 
     #[test]
@@ -1102,6 +1214,7 @@ mod tests {
                 lock: false,
                 clips: vec![Clip { id: 51, function: 10, start: 5.0, duration: 10.0, fade_in: 2.0, fade_out: 0.0, color: None }],
             }],
+            audio: None,
         });
         let mut s = test_shared(p);
         s.show_seek(50, 1.0);

@@ -270,6 +270,8 @@ pub struct ChaserStep {
     pub hold: f32,
     #[serde(default)]
     pub note: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub go: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -560,6 +562,8 @@ impl EffectParams {
 pub enum FunctionBody {
     Scene {
         values: Vec<SceneValue>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        palettes: Vec<u32>,
     },
     Chaser {
         steps: Vec<ChaserStep>,
@@ -571,6 +575,125 @@ pub enum FunctionBody {
     Collection {
         members: Vec<u32>,
     },
+    PixelMap(PixelMapParams),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum PixelPattern {
+    #[default]
+    Rainbow,
+    Gradient,
+    Wave,
+    Rings,
+    Plasma,
+    Bar,
+    Sparkle,
+    Rain,
+    Fire,
+    Image,
+}
+
+impl PixelPattern {
+    pub const ALL: [PixelPattern; 10] = [
+        PixelPattern::Rainbow,
+        PixelPattern::Gradient,
+        PixelPattern::Wave,
+        PixelPattern::Rings,
+        PixelPattern::Plasma,
+        PixelPattern::Bar,
+        PixelPattern::Sparkle,
+        PixelPattern::Rain,
+        PixelPattern::Fire,
+        PixelPattern::Image,
+    ];
+    pub fn key(self) -> &'static str {
+        match self {
+            PixelPattern::Rainbow => "px.rainbow",
+            PixelPattern::Gradient => "px.gradient",
+            PixelPattern::Wave => "px.wave",
+            PixelPattern::Rings => "px.rings",
+            PixelPattern::Plasma => "px.plasma",
+            PixelPattern::Bar => "px.bar",
+            PixelPattern::Sparkle => "px.sparkle",
+            PixelPattern::Rain => "px.rain",
+            PixelPattern::Fire => "px.fire",
+            PixelPattern::Image => "px.image",
+        }
+    }
+    pub fn uses_colors(self) -> bool {
+        !matches!(self, PixelPattern::Rainbow | PixelPattern::Plasma | PixelPattern::Fire | PixelPattern::Image)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PixelMapParams {
+    pub cols: u16,
+    pub rows: u16,
+    pub cells: Vec<Option<u32>>,
+    pub pattern: PixelPattern,
+    pub speed: f32,
+    #[serde(default)]
+    pub bpm_sync: bool,
+    #[serde(default = "four_f")]
+    pub beats: f32,
+    pub color_a: [u8; 3],
+    pub color_b: [u8; 3],
+    #[serde(default)]
+    pub angle: f32,
+    #[serde(default = "one_f")]
+    pub scale: f32,
+    #[serde(default)]
+    pub reverse: bool,
+    #[serde(default)]
+    pub image: String,
+    #[serde(default = "yes")]
+    pub open_dimmer: bool,
+    #[serde(default)]
+    pub use_white: bool,
+}
+
+fn four_f() -> f32 {
+    4.0
+}
+
+impl Default for PixelMapParams {
+    fn default() -> Self {
+        Self {
+            cols: 8,
+            rows: 1,
+            cells: vec![None; 8],
+            pattern: PixelPattern::Rainbow,
+            speed: 0.25,
+            bpm_sync: false,
+            beats: 4.0,
+            color_a: [255, 40, 0],
+            color_b: [0, 0, 60],
+            angle: 0.0,
+            scale: 1.0,
+            reverse: false,
+            image: String::new(),
+            open_dimmer: true,
+            use_white: false,
+        }
+    }
+}
+
+impl PixelMapParams {
+    pub fn cell(&self, col: usize, row: usize) -> Option<u32> {
+        self.cells.get(row * self.cols as usize + col).copied().flatten()
+    }
+    pub fn resize(&mut self, cols: u16, rows: u16) {
+        let (oc, or) = (self.cols as usize, self.rows as usize);
+        let mut cells = vec![None; cols as usize * rows as usize];
+        for r in 0..(rows as usize).min(or) {
+            for c in 0..(cols as usize).min(oc) {
+                cells[r * cols as usize + c] = self.cells.get(r * oc + c).copied().flatten();
+            }
+        }
+        self.cols = cols;
+        self.rows = rows;
+        self.cells = cells;
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -579,16 +702,19 @@ pub enum FunctionType {
     Chaser,
     Effect,
     Collection,
+    PixelMap,
 }
 
 impl FunctionType {
-    pub const ALL: [FunctionType; 4] = [FunctionType::Scene, FunctionType::Chaser, FunctionType::Effect, FunctionType::Collection];
+    pub const ALL: [FunctionType; 5] =
+        [FunctionType::Scene, FunctionType::Chaser, FunctionType::Effect, FunctionType::PixelMap, FunctionType::Collection];
     pub fn key(self) -> &'static str {
         match self {
             FunctionType::Scene => "ftype.scene",
             FunctionType::Chaser => "ftype.chaser",
             FunctionType::Effect => "ftype.effect",
             FunctionType::Collection => "ftype.collection",
+            FunctionType::PixelMap => "ftype.pixelmap",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -597,6 +723,7 @@ impl FunctionType {
             FunctionType::Chaser => "CH",
             FunctionType::Effect => "FX",
             FunctionType::Collection => "CO",
+            FunctionType::PixelMap => "PX",
         }
     }
 }
@@ -617,6 +744,7 @@ impl Function {
             FunctionBody::Chaser { .. } => FunctionType::Chaser,
             FunctionBody::Effect(_) => FunctionType::Effect,
             FunctionBody::Collection { .. } => FunctionType::Collection,
+            FunctionBody::PixelMap(_) => FunctionType::PixelMap,
         }
     }
 }
@@ -808,6 +936,7 @@ pub enum PresetKind {
     Level(u8),
     Color([u8; 3]),
     Position(f32, f32),
+    Palette { id: u32, group: u8 },
 }
 
 impl PresetKind {
@@ -816,8 +945,60 @@ impl PresetKind {
             PresetKind::Level(_) => 0,
             PresetKind::Color(_) => 1,
             PresetKind::Position(..) => 2,
+            PresetKind::Palette { group, .. } => *group,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum PaletteKind {
+    Intensity,
+    #[default]
+    Color,
+    Position,
+    Beam,
+}
+
+impl PaletteKind {
+    pub const ALL: [PaletteKind; 4] = [PaletteKind::Color, PaletteKind::Position, PaletteKind::Beam, PaletteKind::Intensity];
+    pub fn key(self) -> &'static str {
+        match self {
+            PaletteKind::Intensity => "pal.intensity",
+            PaletteKind::Color => "pal.color",
+            PaletteKind::Position => "pal.position",
+            PaletteKind::Beam => "pal.beam",
+        }
+    }
+    pub fn group(self) -> u8 {
+        match self {
+            PaletteKind::Intensity => 0,
+            PaletteKind::Color => 1,
+            PaletteKind::Position => 2,
+            PaletteKind::Beam => 3,
+        }
+    }
+    pub fn includes(self, k: ChannelKind) -> bool {
+        use ChannelKind as C;
+        match self {
+            PaletteKind::Intensity => k == C::Dimmer,
+            PaletteKind::Color => {
+                matches!(
+                    k,
+                    C::Red | C::Green | C::Blue | C::White | C::Amber | C::Uv | C::Lime | C::Cyan | C::Magenta | C::Yellow | C::ColorWheel
+                )
+            }
+            PaletteKind::Position => matches!(k, C::Pan | C::PanFine | C::Tilt | C::TiltFine),
+            PaletteKind::Beam => matches!(k, C::Shutter | C::Gobo | C::Prism | C::Beam | C::Effect),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Palette {
+    pub id: u32,
+    pub name: String,
+    pub kind: PaletteKind,
+    pub values: Vec<SceneValue>,
 }
 
 impl WidgetKind {
@@ -909,10 +1090,14 @@ pub enum GlobalAction {
     TabShow,
     TabStage,
     StageWindow,
+    CueGo,
+    CueBack,
 }
 
 impl GlobalAction {
-    pub const ALL: [GlobalAction; 29] = [
+    pub const ALL: [GlobalAction; 31] = [
+        GlobalAction::CueGo,
+        GlobalAction::CueBack,
         GlobalAction::Blackout,
         GlobalAction::StopAll,
         GlobalAction::StopLast,
@@ -975,6 +1160,8 @@ impl GlobalAction {
             TabShow => "action.tab_show",
             TabStage => "action.tab_stage",
             StageWindow => "action.stage_window",
+            CueGo => "action.cue_go",
+            CueBack => "action.cue_back",
         }
     }
 }
@@ -987,6 +1174,8 @@ pub fn default_hotkeys() -> Vec<GlobalHotkey> {
     use egui::Key as K;
     use GlobalAction::*;
     vec![
+        k(CueGo, K::G, true, false, false),
+        k(CueBack, K::G, true, true, false),
         k(Blackout, K::B, true, false, false),
         k(StopAll, K::Escape, false, true, false),
         k(StopLast, K::Backspace, true, false, false),
@@ -1082,6 +1271,19 @@ pub struct Show {
     pub name: String,
     pub length: f64,
     pub tracks: Vec<Track>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<AudioTrack>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioTrack {
+    pub path: String,
+    #[serde(default)]
+    pub offset: f64,
+    #[serde(default = "one_f")]
+    pub volume: f32,
+    #[serde(default)]
+    pub mute: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1103,6 +1305,8 @@ pub struct Project {
     pub shows: Vec<Show>,
     #[serde(default)]
     pub stage: Stage,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub palettes: Vec<Palette>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1210,6 +1414,7 @@ impl Default for Project {
             next_id: 1,
             shows: Vec::new(),
             stage: Stage::default(),
+            palettes: Vec::new(),
         }
     }
 }
@@ -1223,6 +1428,7 @@ impl Project {
             .chain(self.functions.iter().map(|f| f.id))
             .chain(self.console.pages.iter().flat_map(|p| p.widgets.iter().map(|w| w.id)))
             .chain(self.shows.iter().map(|s| s.id))
+            .chain(self.palettes.iter().map(|p| p.id))
             .chain(self.shows.iter().flat_map(|s| s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id))))
             .max()
             .unwrap_or(0);
@@ -1234,6 +1440,57 @@ impl Project {
 
     pub fn fixture(&self, id: u32) -> Option<&Fixture> {
         self.fixtures.iter().find(|f| f.id == id)
+    }
+
+    pub fn palette(&self, id: u32) -> Option<&Palette> {
+        self.palettes.iter().find(|p| p.id == id)
+    }
+
+    pub fn resolve_scene<'a>(&self, values: &'a [SceneValue], palettes: &[u32]) -> std::borrow::Cow<'a, [SceneValue]> {
+        if palettes.is_empty() {
+            return std::borrow::Cow::Borrowed(values);
+        }
+        let mut out: Vec<SceneValue> = Vec::new();
+        for pid in palettes {
+            if let Some(p) = self.palette(*pid) {
+                for v in &p.values {
+                    out.retain(|o| !(o.fixture == v.fixture && o.channel == v.channel));
+                    out.push(v.clone());
+                }
+            }
+        }
+        for v in values {
+            out.retain(|o| !(o.fixture == v.fixture && o.channel == v.channel));
+            out.push(v.clone());
+        }
+        std::borrow::Cow::Owned(out)
+    }
+
+    pub fn palette_swatch(&self, id: u32) -> Option<[u8; 3]> {
+        let p = self.palette(id)?;
+        if p.kind != PaletteKind::Color {
+            return None;
+        }
+        let fid = p.values.first()?.fixture;
+        let f = self.fixture(fid)?;
+        let mut rgb = [0u8; 3];
+        let mut white = 0u8;
+        let mut any = false;
+        for v in p.values.iter().filter(|v| v.fixture == fid) {
+            let Some(c) = f.channels.get(v.channel as usize) else { continue };
+            match c.kind {
+                ChannelKind::Red => rgb[0] = v.value,
+                ChannelKind::Green => rgb[1] = v.value,
+                ChannelKind::Blue => rgb[2] = v.value,
+                ChannelKind::White => white = v.value,
+                _ => continue,
+            }
+            any = true;
+        }
+        if !any {
+            return None;
+        }
+        Some(rgb.map(|c| c.max(white)))
     }
 
     pub fn function(&self, id: u32) -> Option<&Function> {
@@ -1275,5 +1532,31 @@ impl Project {
             return Err(format!("file was saved by a newer version (format {}), please update the program", p.format_version));
         }
         Ok(p)
+    }
+}
+
+#[cfg(test)]
+mod palette_tests {
+    use super::*;
+
+    #[test]
+    fn scene_uses_palette_and_own_values_win() {
+        let mut p = Project::default();
+        p.palettes.push(Palette {
+            id: 7,
+            name: "Red".into(),
+            kind: PaletteKind::Color,
+            values: vec![SceneValue { fixture: 1, channel: 0, value: 255 }, SceneValue { fixture: 1, channel: 1, value: 0 }],
+        });
+        let own = vec![SceneValue { fixture: 1, channel: 1, value: 40 }, SceneValue { fixture: 1, channel: 3, value: 200 }];
+        let r = p.resolve_scene(&own, &[7]);
+        let get = |c: u16| r.iter().find(|v| v.fixture == 1 && v.channel == c).map(|v| v.value);
+        assert_eq!(get(0), Some(255));
+        assert_eq!(get(1), Some(40));
+        assert_eq!(get(3), Some(200));
+        assert_eq!(r.len(), 3);
+        p.palettes[0].values[0].value = 10;
+        assert_eq!(p.resolve_scene(&own, &[7]).iter().find(|v| v.channel == 0).map(|v| v.value), Some(10));
+        assert!(matches!(p.resolve_scene(&own, &[]), std::borrow::Cow::Borrowed(_)));
     }
 }

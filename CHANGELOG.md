@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.0] - 2026-12-15
+- New: Audio track in the show: load a song or DJ set (MP3, WAV, FLAC, OGG, M4A), see its waveform under the tracks, move it with snapping, set volume and mute; the show stays in time with the song and jumps with it
+- New: Chaser steps can wait for GO, so a chaser works as a cue list; the cue list widget has a large GO button, Back, Stop, a progress bar and shows the next cue
+- New: GO and Back for the last used cue list as hotkeys (Ctrl+G, Ctrl+Shift+G)
+- New: Palettes for color, position, beam and intensity, stored from the Simple Desk; scenes and console buttons use them and follow when a palette changes
+- New: Palette pool at the bottom of the Simple Desk and palette buttons for the console
+- New: Pixel map function: a grid of RGB lights with rainbow, gradient, wave, rings, plasma, moving bar, sparkle, rain, fire or a picture, BPM sync and live preview
+- New: Web remote for phones and tablets in the same network: console pages, cue lists with GO, show transport and master controls in the browser, with QR code, optional PIN and Light, Dark and Midnight designs
+- New: Settings page Web remote
+
 ## [0.6.0] - 2026-12-15
 - New: 61 more languages, 63 in total: European languages from French, Spanish and Portuguese to Polish, Ukrainian, Greek and Icelandic, plus Turkish, Kazakh, Uzbek, Azerbaijani, Mongolian, Japanese, Chinese (Simplified and Traditional), Korean, Vietnamese, Indonesian, Malay, Filipino, Thai, Georgian, Armenian, Amharic, Swahili, Hausa, Zulu, Afrikaans, Arabic, Persian, Urdu and Hebrew
 - New: Search in the language list by native name, English or German name or language code; Enter picks the first hit

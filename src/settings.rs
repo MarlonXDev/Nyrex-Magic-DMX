@@ -154,6 +154,16 @@ pub struct Settings {
     pub desk_percent: bool,
     #[serde(default)]
     pub stage_passwords: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    pub web_enabled: bool,
+    #[serde(default = "web_port")]
+    pub web_port: u16,
+    #[serde(default)]
+    pub web_pin: String,
+}
+
+fn web_port() -> u16 {
+    8787
 }
 
 impl Default for Settings {
@@ -184,6 +194,9 @@ impl Default for Settings {
             theme: ThemeMode::Dark,
             desk_percent: false,
             stage_passwords: Default::default(),
+            web_enabled: false,
+            web_port: 8787,
+            web_pin: String::new(),
         }
     }
 }

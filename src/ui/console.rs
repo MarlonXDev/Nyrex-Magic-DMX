@@ -217,7 +217,17 @@ fn edit_keys(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-const PALETTE: [[u8; 3]; 12] = [
+pub fn web_color(app: &mut App, id: u32, c: Option<[u8; 3]>) {
+    let Some(WidgetKind::ColorPicker { fixtures, .. }) = find(app, id).map(|w| w.kind) else { return };
+    apply_color(app, &fixtures, c);
+    if let (Some(c), Some(m)) = (c, find_mut(app, id)) {
+        if let WidgetKind::ColorPicker { color, .. } = &mut m.kind {
+            *color = c;
+        }
+    }
+}
+
+pub const PALETTE: [[u8; 3]; 12] = [
     [255, 0, 0],
     [255, 90, 0],
     [255, 190, 0],
@@ -286,6 +296,50 @@ fn apply_xy_spread(app: &App, fixtures: &[u32], x: f32, y: f32, spread: f32) {
     for (i, fid) in fixtures.iter().enumerate() {
         let off = if n > 1 { spread * (i as f32 / (n - 1) as f32 - 0.5) } else { 0.0 };
         apply_xy(app, &[*fid], (x + off).clamp(0.0, 1.0), y);
+    }
+}
+
+pub fn web_xy(app: &mut App, id: u32, x: f32, y: f32) {
+    let Some(w) = find(app, id) else { return };
+    let WidgetKind::XyPad { fixtures, spread, .. } = &w.kind else { return };
+    let (x, y) = (x.clamp(0.0, 1.0), y.clamp(0.0, 1.0));
+    apply_xy_spread(app, fixtures, x, y, *spread);
+    if let Some(m) = find_mut(app, id) {
+        if let WidgetKind::XyPad { x: mx, y: my, .. } = &mut m.kind {
+            *mx = x;
+            *my = y;
+        }
+    }
+}
+
+pub fn web_xy_release(app: &mut App, id: u32) {
+    if let Some(WidgetKind::XyPad { fixtures, .. }) = find(app, id).map(|w| w.kind) {
+        release_xy(app, &fixtures);
+    }
+}
+
+pub fn clock_text(app: &App, id: u32, mode: ClockMode, seconds: u32) -> (String, bool, bool) {
+    let st = app.vc.clocks.get(&id).copied().unwrap_or((false, None, 0.0));
+    let elapsed = st.2 + st.1.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+    match mode {
+        ClockMode::Time => (chrono::Local::now().format("%H:%M:%S").to_string(), false, true),
+        ClockMode::Stopwatch => (fmt_clock(elapsed, true), false, st.0),
+        ClockMode::Countdown => {
+            let left = seconds as f64 - elapsed;
+            (fmt_clock(left.max(0.0).ceil(), false), left <= 0.0 && st.0, st.0)
+        }
+    }
+}
+
+pub fn clock_toggle(app: &mut App, id: u32) {
+    let e = app.vc.clocks.entry(id).or_insert((false, None, 0.0));
+    if e.0 {
+        e.2 += e.1.map(|s| s.elapsed().as_secs_f64()).unwrap_or(0.0);
+        e.1 = None;
+        e.0 = false;
+    } else {
+        e.1 = Some(std::time::Instant::now());
+        e.0 = true;
     }
 }
 
@@ -507,6 +561,16 @@ fn owned_channels(app: &App, w: &Widget) -> HashSet<(usize, usize)> {
                 kind_channels(app, &opened, &[ChannelKind::Dimmer], &mut out);
             }
             PresetKind::Position(..) => kind_channels(app, fixtures, &MOVE_KINDS, &mut out),
+            PresetKind::Palette { id, group } => {
+                for (a, _) in palette_addrs(app, *id) {
+                    out.insert(a);
+                }
+                if *group == 1 {
+                    let fx = palette_fixtures(app, *id);
+                    let opened: Vec<u32> = fx.iter().copied().filter(|f| app.held.contains(&(f | DIM_OPENED))).collect();
+                    kind_channels(app, &opened, &[ChannelKind::Dimmer], &mut out);
+                }
+            }
         },
         WidgetKind::ColorPicker { fixtures, .. } => {
             kind_channels(app, fixtures, &COLOR_KINDS, &mut out);
@@ -523,8 +587,8 @@ fn function_channels(app: &App, fid: u32, depth: u8, out: &mut HashSet<(usize, u
     }
     let Some(f) = app.project.function(fid) else { return };
     match &f.body {
-        FunctionBody::Scene { values } => {
-            for v in values {
+        FunctionBody::Scene { values, palettes } => {
+            for v in app.project.resolve_scene(values, palettes).iter() {
                 if let Some(a) = channel_addr(app, v.fixture, v.channel as usize) {
                     out.insert(a);
                 }
@@ -540,6 +604,13 @@ fn function_channels(app: &App, fid: u32, depth: u8, out: &mut HashSet<(usize, u
                 if *m != fid {
                     function_channels(app, *m, depth + 1, out);
                 }
+            }
+        }
+        FunctionBody::PixelMap(pm) => {
+            let fx: Vec<u32> = pm.cells.iter().flatten().copied().collect();
+            kind_channels(app, &fx, &COLOR_KINDS, out);
+            if pm.open_dimmer {
+                kind_channels(app, &fx, &[ChannelKind::Dimmer], out);
             }
         }
         FunctionBody::Effect(e) => match e.kind.group() {
@@ -600,12 +671,13 @@ fn function_fixtures(app: &App, fid: u32, depth: u8, out: &mut Vec<u32>) {
     }
     let Some(f) = app.project.function(fid) else { return };
     match &f.body {
-        FunctionBody::Scene { values } => out.extend(values.iter().map(|v| v.fixture)),
+        FunctionBody::Scene { values, palettes } => out.extend(app.project.resolve_scene(values, palettes).iter().map(|v| v.fixture)),
         FunctionBody::Chaser { steps, .. } => steps.iter().for_each(|st| function_fixtures(app, st.function, depth + 1, out)),
         FunctionBody::Collection { members } => {
             members.iter().filter(|m| **m != fid).for_each(|m| function_fixtures(app, *m, depth + 1, out))
         }
         FunctionBody::Effect(e) => out.extend(e.fixtures.iter().copied()),
+        FunctionBody::PixelMap(pm) => out.extend(pm.cells.iter().flatten().copied()),
     }
 }
 
@@ -652,7 +724,7 @@ pub fn sync_markers(app: &mut App) {
     }
 }
 
-fn start_function(app: &mut App, f: u32) {
+pub fn start_function(app: &mut App, f: u32) {
     if !app.engine.with(|s| s.is_running(f)) {
         takeover(app, f);
     }
@@ -671,7 +743,27 @@ fn dimmer_held(app: &App, fid: u32) -> bool {
     }
 }
 
+pub fn palette_fixtures(app: &App, id: u32) -> Vec<u32> {
+    let mut v: Vec<u32> = app.project.palette(id).map(|p| p.values.iter().map(|x| x.fixture).collect()).unwrap_or_default();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+pub fn palette_addrs(app: &App, id: u32) -> Vec<((usize, usize), u8)> {
+    let Some(p) = app.project.palette(id) else { return Vec::new() };
+    p.values.iter().filter_map(|v| channel_addr(app, v.fixture, v.channel as usize).map(|a| (a, v.value))).collect()
+}
+
+fn effective_fixtures(app: &App, fixtures: &[u32], preset: &PresetKind) -> Vec<u32> {
+    match preset {
+        PresetKind::Palette { id, .. } => palette_fixtures(app, *id),
+        _ => fixtures.to_vec(),
+    }
+}
+
 fn preset_press(app: &mut App, id: u32, fixtures: &[u32], preset: PresetKind) {
+    let fixtures = &effective_fixtures(app, fixtures, &preset);
     if preset_active(app, id) {
         app.held.remove(&(id | PRESET_ON));
         release_preset(app, fixtures, preset);
@@ -685,7 +777,9 @@ fn preset_press(app: &mut App, id: u32, fixtures: &[u32], preset: PresetKind) {
         .flat_map(|p| p.widgets.iter())
         .filter(|w| w.id != id)
         .filter_map(|w| match &w.kind {
-            WidgetKind::Preset { fixtures: fl, preset: pk } if pk.group() == preset.group() && fl.iter().any(|f| fixtures.contains(f)) => {
+            WidgetKind::Preset { fixtures: fl, preset: pk }
+                if pk.group() == preset.group() && effective_fixtures(app, fl, pk).iter().any(|f| fixtures.contains(f)) =>
+            {
                 Some(w.id)
             }
             _ => None,
@@ -694,7 +788,7 @@ fn preset_press(app: &mut App, id: u32, fixtures: &[u32], preset: PresetKind) {
     for o in others {
         app.held.remove(&(o | PRESET_ON));
     }
-    if let PresetKind::Color(_) = preset {
+    if preset.group() == 1 {
         release_off(app, fixtures);
     }
     app.held.insert(id | PRESET_ON);
@@ -727,10 +821,35 @@ fn apply_preset(app: &mut App, fixtures: &[u32], preset: PresetKind) {
             }
         }
         PresetKind::Position(x, y) => apply_xy(app, fixtures, x, y),
+        PresetKind::Palette { id, group } => {
+            for (a, v) in palette_addrs(app, id) {
+                app.engine.with(|s| s.set_programmer(a.0, a.1, Some(v)));
+            }
+            if group == 1 {
+                for f in fixtures {
+                    let has_dim = app.project.fixture(*f).map(|x| x.has(ChannelKind::Dimmer)).unwrap_or(false);
+                    if has_dim && !dimmer_held(app, *f) {
+                        set_kind(app, *f, ChannelKind::Dimmer, Some(255));
+                        app.held.insert(f | DIM_OPENED);
+                    }
+                }
+            }
+        }
     }
 }
 
 fn release_preset(app: &mut App, fixtures: &[u32], preset: PresetKind) {
+    if let PresetKind::Palette { id, .. } = preset {
+        for (a, _) in palette_addrs(app, id) {
+            app.engine.with(|s| s.set_programmer(a.0, a.1, None));
+        }
+        for f in fixtures {
+            if app.held.remove(&(f | DIM_OPENED)) {
+                set_kind(app, *f, ChannelKind::Dimmer, None);
+            }
+        }
+        return;
+    }
     for f in fixtures {
         match preset {
             PresetKind::Level(_) => set_kind(app, *f, ChannelKind::Dimmer, None),
@@ -747,6 +866,7 @@ fn release_preset(app: &mut App, fixtures: &[u32], preset: PresetKind) {
                     set_kind(app, *f, k, None);
                 }
             }
+            PresetKind::Palette { .. } => {}
         }
     }
 }
@@ -756,6 +876,7 @@ fn preset_need(p: &PresetKind) -> &'static [ChannelKind] {
         PresetKind::Level(_) => &[ChannelKind::Dimmer],
         PresetKind::Color(_) => &[ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue],
         PresetKind::Position(..) => &[ChannelKind::Pan, ChannelKind::Tilt],
+        PresetKind::Palette { .. } => &[],
     }
 }
 
@@ -1051,6 +1172,7 @@ fn quick_buttons(app: &mut App) {
             FunctionType::Chaser => Some([40, 70, 120]),
             FunctionType::Effect => Some([90, 45, 110]),
             FunctionType::Collection => Some([40, 95, 70]),
+            FunctionType::PixelMap => Some([110, 60, 40]),
         };
         app.project.console.pages[page].widgets.push(Widget {
             id,
@@ -1160,6 +1282,17 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
             if theme::tip(ui.button(t("widget.preset")), &t("widget.preset"), &t("widget.preset_tip")).clicked() {
                 let fx = fixtures_for(app, &[ChannelKind::Dimmer]);
                 new_widget(app, WidgetKind::Preset { fixtures: fx, preset: PresetKind::Level(255) });
+            }
+            if theme::tip(ui.button(t("widget.palette")), &t("widget.palette"), &t("widget.palette_tip")).clicked() {
+                let first = app.project.palettes.first().map(|p| (p.id, p.kind.group(), p.name.clone()));
+                let (id, group, _) = first.clone().unwrap_or((0, 1, String::new()));
+                new_widget(app, WidgetKind::Preset { fixtures: Vec::new(), preset: PresetKind::Palette { id, group } });
+                if let Some((_, _, name)) = first {
+                    let page = app.vc.page;
+                    if let Some(w) = app.project.console.pages.get_mut(page).and_then(|p| p.widgets.last_mut()) {
+                        w.caption = name;
+                    }
+                }
             }
             ui.separator();
             if ui.button(t("vc.quick")).on_hover_text(t("vc.quick_hint")).clicked() {
@@ -1845,43 +1978,111 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
         WidgetKind::CueList { chaser } => {
             draw_frame(&p, wr, theme::CARD(), Stroke::new(1.0_f32, theme::LINE()));
             let chaser = *chaser;
-            let steps: Vec<(String, f32, f32)> = match chaser.and_then(|c| app.project.function(c)).map(|f| &f.body) {
+            let steps: Vec<(String, f32, f32, bool)> = match chaser.and_then(|c| app.project.function(c)).map(|f| &f.body) {
                 Some(FunctionBody::Chaser { steps, .. }) => steps
                     .iter()
-                    .map(|s| (if s.note.is_empty() { app.function_name(Some(s.function)) } else { s.note.clone() }, s.fade, s.hold))
+                    .map(|s| (if s.note.is_empty() { app.function_name(Some(s.function)) } else { s.note.clone() }, s.fade, s.hold, s.go))
                     .collect(),
                 _ => Vec::new(),
             };
-            let cur = chaser.and_then(|c| app.engine.with(|s| s.current_step(c)));
+            let state = chaser.and_then(|c| app.engine.with(|s| s.cue_state(c)));
+            let cur = state.map(|s| s.0);
             ui.scope_builder(egui::UiBuilder::new().max_rect(wr.shrink(8.0)), |ui| {
-                ui.label(RichText::new(&w.caption).strong());
                 ui.horizontal(|ui| {
-                    if ui.button("◀").clicked() {
+                    ui.label(RichText::new(&w.caption).strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let txt = match (cur, steps.len()) {
+                            (Some(c), n) => format!("{} / {}", c + 1, n),
+                            (None, n) => format!("– / {n}"),
+                        };
+                        ui.label(RichText::new(txt).monospace().size(11.0).color(theme::DIM()));
+                    });
+                });
+                ui.add_space(2.0);
+                let bw = ui.available_width();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let go_w = (bw - 4.0 * 2.0 - 2.0 * 54.0).max(60.0);
+                    let waiting = state.map(|s| s.2).unwrap_or(true);
+                    let go = egui::Button::new(RichText::new(t("cue.go")).strong().size(15.0).color(Color32::WHITE))
+                        .fill(if waiting { theme::GREEN } else { theme::GREEN.gamma_multiply(0.55) })
+                        .min_size(Vec2::new(go_w, 32.0));
+                    if ui.add(go).clicked() {
+                        if let Some(c) = chaser {
+                            start_function(app, c);
+                            app.engine.with(|s| s.step(c, 1));
+                        }
+                    }
+                    if ui.add(egui::Button::new(t("cue.back")).min_size(Vec2::new(54.0, 32.0))).clicked() {
                         if let Some(c) = chaser {
                             app.engine.with(|s| s.step(c, -1));
                         }
                     }
-                    if ui.button("▶").clicked() {
-                        if let Some(c) = chaser {
-                            app.engine.with(|s| s.step(c, 1));
-                        }
-                    }
-                    if ui.button("■").clicked() {
+                    if ui.add(egui::Button::new(t("cue.stop")).min_size(Vec2::new(54.0, 32.0))).clicked() {
                         if let Some(c) = chaser {
                             app.engine.with(|s| s.stop(c));
                         }
                     }
                 });
+                ui.add_space(4.0);
                 egui::ScrollArea::vertical().id_salt(("cue", w.id)).auto_shrink([false; 2]).show(ui, |ui| {
-                    for (i, (name, fade, hold)) in steps.iter().enumerate() {
+                    let row_w = ui.available_width();
+                    for (i, (name, fade, hold, go)) in steps.iter().enumerate() {
                         let sel = cur == Some(i);
-                        let txt = RichText::new(format!("{:>2}  {}   {:.1}s / {:.1}s", i + 1, name, fade, hold)).color(if sel {
-                            theme::ACCENT()
+                        let next = cur.map(|c| (c + 1) % steps.len().max(1) == i).unwrap_or(i == 0);
+                        let (r, resp) = ui.allocate_exact_size(Vec2::new(row_w, 22.0), Sense::click());
+                        let pp = ui.painter_at(r);
+                        let fill = if sel {
+                            theme::ACCENT().gamma_multiply(0.22)
+                        } else if resp.hovered() {
+                            theme::CARD_HI()
                         } else {
-                            theme::TEXT()
-                        });
-                        if ui.selectable_label(sel, txt).clicked() {
+                            Color32::TRANSPARENT
+                        };
+                        pp.rect_filled(r, CornerRadius::ZERO, fill);
+                        if sel {
+                            if let Some((_, prog, _)) = state {
+                                pp.rect_filled(
+                                    Rect::from_min_size(Pos2::new(r.left(), r.bottom() - 2.0), Vec2::new(r.width() * prog, 2.0)),
+                                    CornerRadius::ZERO,
+                                    theme::ACCENT(),
+                                );
+                            }
+                            pp.rect_filled(Rect::from_min_size(r.min, Vec2::new(3.0, r.height())), CornerRadius::ZERO, theme::ACCENT());
+                        } else if next {
+                            pp.rect_filled(
+                                Rect::from_min_size(r.min, Vec2::new(3.0, r.height())),
+                                CornerRadius::ZERO,
+                                theme::GREEN.gamma_multiply(0.7),
+                            );
+                        }
+                        let col = if sel { theme::STRONG() } else { theme::TEXT() };
+                        pp.text(
+                            Pos2::new(r.left() + 10.0, r.center().y),
+                            Align2::LEFT_CENTER,
+                            format!("{}", i + 1),
+                            FontId::monospace(11.0),
+                            theme::DIM(),
+                        );
+                        let right = format!("{:.1} / {}", fade, if *go { t("cue.go") } else { format!("{hold:.1}") });
+                        let rg = pp.text(
+                            Pos2::new(r.right() - 6.0, r.center().y),
+                            Align2::RIGHT_CENTER,
+                            right,
+                            FontId::monospace(10.5),
+                            if *go { theme::GREEN } else { theme::DIM() },
+                        );
+                        let name_clip = Rect::from_min_max(Pos2::new(r.left() + 34.0, r.top()), Pos2::new(rg.left() - 6.0, r.bottom()));
+                        ui.painter_at(name_clip).text(
+                            Pos2::new(name_clip.left(), r.center().y),
+                            Align2::LEFT_CENTER,
+                            name,
+                            FontId::proportional(12.5),
+                            col,
+                        );
+                        if resp.clicked() {
                             if let Some(c) = chaser {
+                                start_function(app, c);
                                 app.engine.with(|s| s.goto_step(c, i));
                             }
                         }
@@ -1891,6 +2092,9 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                     }
                 });
             });
+            if state.is_some() {
+                ui.ctx().request_repaint();
+            }
         }
         WidgetKind::Preset { preset, fixtures } => {
             let r = ui.interact(wr, egui::Id::new(("vcpr", w.id)), Sense::click());
@@ -1930,11 +2134,22 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                     p.rect_stroke(bx, CornerRadius::same(1), Stroke::new(1.0_f32, theme::DIM()), StrokeKind::Inside);
                     p.circle_filled(Pos2::new(bx.left() + bx.width() * x, bx.top() + bx.height() * y), 2.5, theme::ACCENT());
                 }
+                PresetKind::Palette { id, .. } => match app.project.palette_swatch(*id) {
+                    Some(c) => {
+                        let sw = Rect::from_min_max(inner.min, Pos2::new(inner.right(), inner.top() + inner.height() * 0.5));
+                        p.rect_filled(sw, CornerRadius::same(2), theme::rgb(c));
+                    }
+                    None => {
+                        let tag = app.project.palette(*id).map(|pl| t(pl.kind.key())).unwrap_or_else(|| t("common.missing"));
+                        p.text(inner.left_top(), Align2::LEFT_TOP, tag.to_uppercase(), FontId::proportional(9.5), theme::DIM());
+                    }
+                },
             }
             theme::led(&p, wr.right_top() + Vec2::new(-9.0, 11.0), active, theme::GREEN);
             let _ = tint;
             let galley = p.layout(w.caption.clone(), FontId::proportional(12.0), theme::STRONG(), wr.width() - 10.0);
             p.galley(Pos2::new(wr.center().x - galley.size().x / 2.0, wr.bottom() - 6.0 - galley.size().y), galley, theme::STRONG());
+            let fixtures = &effective_fixtures(app, fixtures, preset);
             if fixtures.is_empty() {
                 p.text(wr.left_bottom() + Vec2::new(5.0, -4.0), Align2::LEFT_BOTTOM, "!", FontId::proportional(11.0), theme::YELLOW);
             }
@@ -2252,28 +2467,52 @@ fn properties(app: &mut App, ui: &mut egui::Ui) {
                     ui.add(egui::Slider::new(x, 0.0..=1.0).text("Pan"));
                     ui.add(egui::Slider::new(y, 0.0..=1.0).text("Tilt"));
                 }
+                PresetKind::Palette { id, group } => {
+                    let name = app.project.palette(*id).map(|p| p.name.clone()).unwrap_or_else(|| t("common.missing"));
+                    egui::ComboBox::from_id_salt("pal_pick").width(200.0).selected_text(name).show_ui(ui, |ui| {
+                        for pl in &app.project.palettes {
+                            if ui.selectable_label(pl.id == *id, format!("{}  ·  {}", pl.name, t(pl.kind.key()))).clicked() {
+                                *id = pl.id;
+                                *group = pl.kind.group();
+                            }
+                        }
+                    });
+                    if app.project.palettes.is_empty() {
+                        theme::note(ui, &t("pal.none_yet"));
+                    }
+                }
+            }
+            let is_palette = matches!(preset, PresetKind::Palette { .. });
+            if is_palette {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(tf("preset.fixture_count", &[("n", effective_fixtures(app, fixtures, preset).len().to_string())]))
+                        .color(theme::DIM()),
+                );
             }
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(t("preset.fixtures"));
-                theme::hint(ui, &t("preset.fixtures_hint"));
-            });
-            let need = preset_need(preset);
-            ui.horizontal(|ui| {
-                if ui.small_button(t("fx.all")).clicked() {
-                    *fixtures = fixtures_for(app, need);
+            if !is_palette {
+                ui.horizontal(|ui| {
+                    ui.label(t("preset.fixtures"));
+                    theme::hint(ui, &t("preset.fixtures_hint"));
+                });
+                let need = preset_need(preset);
+                ui.horizontal(|ui| {
+                    if ui.small_button(t("fx.all")).clicked() {
+                        *fixtures = fixtures_for(app, need);
+                    }
+                    if ui.small_button(t("fx.none")).clicked() {
+                        fixtures.clear();
+                    }
+                });
+                fixture_checklist(ui, app, fixtures, need);
+                if app.project.fixtures.iter().all(|f| !need.iter().any(|k| f.has(*k))) {
+                    theme::note(ui, &t("preset.none_fitting"));
                 }
-                if ui.small_button(t("fx.none")).clicked() {
-                    fixtures.clear();
+                ui.add_space(4.0);
+                if theme::tip(ui.button(t("preset.use_for_row")), &t("preset.use_for_row"), &t("preset.use_for_row_tip")).clicked() {
+                    row_copy = Some((preset.group(), fixtures.clone()));
                 }
-            });
-            fixture_checklist(ui, app, fixtures, need);
-            if app.project.fixtures.iter().all(|f| !need.iter().any(|k| f.has(*k))) {
-                theme::note(ui, &t("preset.none_fitting"));
-            }
-            ui.add_space(4.0);
-            if theme::tip(ui.button(t("preset.use_for_row")), &t("preset.use_for_row"), &t("preset.use_for_row_tip")).clicked() {
-                row_copy = Some((preset.group(), fixtures.clone()));
             }
         }
     }

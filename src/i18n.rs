@@ -246,6 +246,14 @@ fn raw(key: &str) -> (String, bool) {
     (key.to_string(), false)
 }
 
+pub fn logical(key: &str) -> String {
+    raw(key).0
+}
+
+pub fn current_code() -> String {
+    state().read().map(|s| s.langs[s.current].code.clone()).unwrap_or_else(|_| "en".into())
+}
+
 pub fn t(key: &str) -> String {
     let (v, rtl) = raw(key);
     if rtl && !v.contains('{') {

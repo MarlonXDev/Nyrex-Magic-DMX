@@ -164,7 +164,7 @@ pub fn check(p: &Project) -> Vec<Conflict> {
                     }
                 }
             }
-            FunctionBody::Scene { values } => {
+            FunctionBody::Scene { values, .. } => {
                 if values.iter().any(|sv| p.fixture(sv.fixture).is_none()) {
                     push(&mut v, Level::Warning, "conflict.scene_missing_fixture", &[("f", f.name.clone())]);
                 }
@@ -172,6 +172,13 @@ pub fn check(p: &Project) -> Vec<Conflict> {
             FunctionBody::Collection { members } => {
                 if members.contains(&f.id) || members.iter().any(|m| p.function(*m).is_none()) {
                     push(&mut v, Level::Warning, "conflict.collection", &[("f", f.name.clone())]);
+                }
+            }
+            FunctionBody::PixelMap(pm) => {
+                if pm.cells.iter().all(|c| c.is_none()) {
+                    push(&mut v, Level::Info, "conflict.pixelmap_empty", &[("f", f.name.clone())]);
+                } else if pm.cells.iter().flatten().any(|id| p.fixture(*id).is_none()) {
+                    push(&mut v, Level::Warning, "conflict.effect_missing_fixture", &[("f", f.name.clone())]);
                 }
             }
         }

@@ -7,6 +7,8 @@ mod handbook;
 pub mod icons;
 mod io_tab;
 mod monitor;
+mod palettes;
+mod remote;
 mod render3d;
 mod settings_tab;
 mod show_tab;
@@ -117,12 +119,16 @@ pub struct App {
     pub fns: functions_tab::State,
     pub vc: console::State,
     pub desk: desk::State,
+    pub pal_ui: palettes::State,
+    pub remote: remote::State,
     pub io_ui: io_tab::State,
     pub mon: monitor::State,
     pub hb: handbook::State,
     pub st: settings_tab::State,
     pub show_ui: show_tab::State,
     pub stage_ui: stage_tab::State,
+    pub audio_lib: crate::audio::Library,
+    pub player: crate::audio::Player,
     applied_scale: f32,
     last_poll: f64,
     fullscreen: bool,
@@ -191,12 +197,16 @@ impl App {
             fns: Default::default(),
             vc: Default::default(),
             desk: Default::default(),
+            pal_ui: Default::default(),
+            remote: Default::default(),
             io_ui: Default::default(),
             mon: Default::default(),
             hb: Default::default(),
             st: Default::default(),
             show_ui: Default::default(),
             stage_ui: Default::default(),
+            audio_lib: Default::default(),
+            player: Default::default(),
             applied_scale: settings.ui_scale,
             last_poll: 0.0,
             fullscreen: false,
@@ -574,6 +584,8 @@ impl App {
                 self.project.bpm = b;
             }
             GlobalAction::StopLast => self.engine.with(|s| s.stop_last()),
+            GlobalAction::CueGo => self.engine.with(|s| s.cue_go(1)),
+            GlobalAction::CueBack => self.engine.with(|s| s.cue_go(-1)),
             GlobalAction::ReleaseDesk => {
                 console::release_all_presets(self);
                 self.engine.with(|s| s.clear_programmer(None));
@@ -1565,6 +1577,8 @@ impl App {
         }
         self.handle_keys(ctx);
         self.handle_inputs();
+        show_tab::audio_sync(self);
+        remote::tick(self, ctx);
         console::sync_markers(self);
         let title = format!(
             "Nyrex Magic DMX – {}{}",

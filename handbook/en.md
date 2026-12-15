@@ -219,6 +219,8 @@ A chaser plays scenes one after another.
 
 With **Time in beats** fade and hold count in beats of the global BPM, so the chaser follows TAP. A step with fade 0 and hold 0 waits until you press Next (on a cue list or a Next button). **Apply times to all** copies the times of the last step to every step. Use the arrows to reorder steps and X to remove one.
 
+**Cue lists with GO.** Tick **GO** on a step and the chaser stops there after the step's fade and waits until you press GO. That turns a chaser into a theatre-style cue list: some cues follow on by themselves, others wait for you. Press GO with the GO button of a cue list widget, **Ctrl+G** (Ctrl+Shift+G goes back), a MIDI or OSC button, or the web remote. The cue list widget on the console shows a large GO button, Back and Stop, the cue that is playing with a progress bar and, in green, the cue that comes next. Click a cue in the list to jump to it.
+
 ### Effects
 
 Effects create values live. Choose the effect type, then the fixtures, in the order the effect should run across them. The quickest start is the [Effect gallery](#Effect gallery). There are 55 effect types:
@@ -251,6 +253,17 @@ Among them are big movements such as Ballyhoo, Chaos, Circle fan, Swing or Cross
 ### Collections
 
 A collection starts and stops several functions together, for example a color scene plus a movement effect. Tick the functions that belong to it.
+
+### Pixel maps
+
+A pixel map treats your RGB lights as the pixels of one picture and plays a pattern over them: rainbow, gradient, wave, rings, plasma, a moving bar, sparkle, rain, fire, or a picture file (PNG or JPG).
+
+1. Press **+ Pixel map**. The grid is filled with all lights that have red, green and blue.
+2. Set the grid size to match how the lights hang, for example 8 columns × 2 rows. **Fill with all RGB lights** fills it row by row; **Fill in zigzag** runs every second row backwards, the way LED bars are often wired.
+3. To place a light yourself, pick it in the **Place** row and click a cell. Right-click empties a cell.
+4. Choose the pattern, the colors, the speed (or **Follow BPM** with a length in beats), the direction and the size. The grid shows a live preview.
+
+**Open dimmer** puts dimmers to full while the pixel map runs, **Use white channel** sends the white part of a color to a white LED. A pixel map can go on a console button, into a collection or onto the show timeline like any other function.
 
 ## Virtual Console
 
@@ -355,6 +368,18 @@ Every channel type has its own small icon on the Simple Desk. The type comes fro
 
 Color channels show a dot in their color. Dimmer is a half-filled circle, pan and tilt are arrows in their direction, and the fine channels of pan and tilt have small marks on the arrow. Shutter or strobe is a lightning bolt, speed is a double chevron, gobo is a disc with holes, prism a triangle, beam or zoom a cone of light, and a gear marks maintenance channels such as lamp on or reset.
 
+### Palettes
+
+A palette is a stored look for your lights: a color, a position, a beam setting (gobo, prism, shutter) or an intensity. The palette pool sits at the bottom of the Simple Desk.
+
+1. Set the channels on the desk, for example the red, green and blue faders of your pars.
+2. Press **Store palette…**, give it a name, choose the type and press **Store**. The palette takes only the desk channels of that type.
+3. Click a palette to put it on the desk; it gets an orange frame while it is on the lights. Click again to take it off.
+
+Right-click a palette to **Update from desk** (replace it with the current desk values), rename it (or double-click), add a button for it to the console, or delete it.
+
+Palettes work everywhere: in a scene, **+ Palette** adds a palette, and the scene then takes the palette's values. When you update the palette later, every scene and button that uses it changes with it, so you change "Red" once instead of in twenty scenes. Values you set in the scene itself on the same channel win over the palette. On the console, **Palette button** (in edit mode) puts a palette on the lights like a preset and takes it off again.
+
 ## Monitor
 
 - **Channels** shows all 512 values of a universe as a grid. The legend on top explains the colors and short labels (DIM, R, G, B, PAN, TILT, STRB and so on), a bright line marks where a fixture starts, and neighbouring fixtures have different shades. Hover over a cell to see fixture, category and channel.
@@ -394,6 +419,16 @@ The [Show](tab:show) tab plans a whole set in advance, on a timeline like in a v
 - Click or drag on the time ruler to jump to a point; the show plays from there with effects in the right phase.
 - The mouse wheel scrolls through time, **Ctrl+wheel** zooms at the mouse, **Shift+wheel** scrolls the tracks, and the right mouse button drags the view. **Whole show** fits everything on the screen.
 - A playing show works together with the console. Starting something on the console takes over those lights; **STOP ALL** also stops the show.
+
+### Audio track
+
+Every show has an audio track at the bottom of the timeline for the song or DJ set the show belongs to.
+
+- Click the empty audio track or drag a file onto the window to load it: MP3, WAV, FLAC, OGG and M4A work. The waveform shows where the loud and quiet parts are, so you can place clips on drops and breaks.
+- Drag the waveform to move the song in time; it snaps to 0:00, the playhead and clip starts. Right-click for **Start at playhead**, **Show length = end of song**, another file or remove.
+- Click the waveform to select it; the panel on the right then shows the start time, volume, mute and the same buttons.
+
+When the show plays, the song plays along and the lights follow the music: the show clock is locked to the song, and when you jump in the show the song jumps too. The eye icon mutes the song without removing it. The audio file is not copied into the show file; it is found again next to the show file, so keep both together when you move them to another PC.
 
 ## Stage
 
@@ -444,6 +479,23 @@ In the view, drag with the left mouse button to turn the camera, with the right 
 
 **Own window** in the view, **File > Open stage window** or **Shift+F9** opens the 3D view in its own window. Drag it onto a second screen and keep the program on the main screen; **Full screen** or **F11** fills that screen, **Esc** leaves full screen. Close the window like any other. The window has its own camera, so the tab and the window can show different views.
 
+## Web remote
+
+Control the program from a phone or tablet in the same network, in the browser, without installing anything.
+
+1. Open Settings > Web remote and tick **Allow phones and tablets to control this program**. Set a PIN; without one, everyone in the network can control your lights.
+2. Scan the QR code with the phone, or type the address shown there (for example http://192.168.0.10:8787) into its browser. If Windows asks about the firewall, allow access for private networks.
+3. Enter the PIN once; the phone remembers it.
+
+The remote has four parts:
+
+- **Console**: your console pages with buttons, presets, palettes, faders, XY pads, color fields, cue lists, clocks and the speed dial. On a phone they are sorted into a grid by their headings; on a tablet they appear like on the PC. The gear button switches between the two layouts.
+- **Cues**: every cue list with a large GO, plus a GO for the last used cue list.
+- **Show**: play, pause and stop shows, see the time and tap the bar to jump.
+- **Master**: Grand Master, BPM with TAP, GO and Back, BLACKOUT, STOP ALL and Release desk.
+
+The gear button also switches the design between Light, Dark and Midnight and opens full screen. In the browser menu, **Add to home screen** puts the remote on the phone like an app. The remote uses the language of the program. Several phones can be connected at the same time; the settings page shows how many.
+
 ## How the output is mixed
 
 For every channel the program works out one value, about 44 times per second:
@@ -466,6 +518,7 @@ For every channel the program works out one value, about 44 times per second:
 - **Alt+Up / Alt+Down**: BPM up or down
 - **Ctrl+Up / Ctrl+Down**: Grand Master up or down, **Ctrl+Home / Ctrl+End**: Grand Master to 100 % or 0 %
 - **Ctrl+R**: release all Simple Desk channels
+- **Ctrl+G**: GO on the last used cue list, **Ctrl+Shift+G**: back one cue
 - **Page Up / Page Down**: previous or next console page, **Ctrl+1 … Ctrl+5**: console page 1 to 5
 - **Ctrl+E**: console edit mode on or off
 - **F2 … F9**: Fixtures, Functions, Virtual Console, Simple Desk, Inputs / Outputs, Monitor, Show, Stage
@@ -513,6 +566,10 @@ The show hotkeys with their action. Click the key to change it, X to remove it, 
 ### Controllers
 
 MIDI controllers, see the chapter Controllers (MIDI).
+
+### Web remote
+
+Turns the web remote on and off, sets the port (8787 unless another program needs it) and the PIN, and shows the address, a QR code and how many devices are connected. See the chapter Web remote.
 
 ### Errors and conflicts
 

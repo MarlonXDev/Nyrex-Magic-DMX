@@ -220,6 +220,8 @@ Ein Chaser spielt Szenen nacheinander ab.
 
 Mit **Zeit in Beats** zählen Fade und Halten in Beats des globalen BPM, der Chaser folgt also TAP. Ein Schritt mit Fade 0 und Halten 0 wartet, bis du Weiter drückst (in einer Cue-Liste oder mit einem Weiter-Button). **Zeiten auf alle anwenden** übernimmt die Zeiten des letzten Schritts für alle. Mit den Pfeilen sortieren, mit X einen Schritt entfernen.
 
+**Cue-Listen mit GO.** Setz bei einem Schritt den Haken **GO**, dann bleibt der Chaser nach dem Fade dieses Schritts stehen und wartet, bis du GO drückst. So wird aus einem Chaser eine Cue-Liste wie im Theater: manche Cues laufen von selbst weiter, andere warten auf dich. GO drückst du mit dem GO-Knopf einer Cue-Liste, mit **Strg+G** (Strg+Shift+G geht zurück), mit einem MIDI- oder OSC-Knopf oder in der Web-Fernbedienung. Die Cue-Liste in der Konsole zeigt einen großen GO-Knopf, Zurück und Stopp, den laufenden Cue mit Fortschrittsbalken und grün den Cue, der als nächstes kommt. Ein Klick auf einen Cue springt direkt dorthin.
+
 ### Effekte
 
 Effekte erzeugen Werte live. Wähle den Effekttyp, dann die Fixtures, in der Reihenfolge, in der der Effekt über sie laufen soll. Am schnellsten geht es mit der [Effekt-Galerie](#Effekt-Galerie). Es gibt 55 Effekttypen:
@@ -252,6 +254,17 @@ Dabei sind große Movements wie Ballyhoo, Chaos, Kreis-Fächer, Schaukel oder Kr
 ### Collections
 
 Eine Collection startet und stoppt mehrere Funktionen zusammen, zum Beispiel eine Farbszene plus einen Bewegungseffekt. Hake die Funktionen an, die dazugehören.
+
+### Pixel-Maps
+
+Ein Pixel-Map behandelt deine RGB-Lampen als Pixel eines Bildes und spielt ein Muster darüber: Regenbogen, Verlauf, Welle, Ringe, Plasma, laufender Balken, Funkeln, Regen, Feuer oder eine Bilddatei (PNG oder JPG).
+
+1. **+ Pixel-Map** drücken. Das Raster wird mit allen Lampen gefüllt, die Rot, Grün und Blau haben.
+2. Die Rastergröße so einstellen, wie die Lampen hängen, zum Beispiel 8 Spalten × 2 Reihen. **Mit allen RGB-Lampen füllen** füllt Reihe für Reihe; **Im Zickzack füllen** lässt jede zweite Reihe rückwärts laufen, so wie LED-Bars oft verkabelt sind.
+3. Um eine Lampe selbst zu setzen, wähle sie in der Reihe **Setzen** und klick in eine Zelle. Rechtsklick leert eine Zelle.
+4. Muster, Farben, Tempo (oder **BPM folgen** mit einer Länge in Beats), Richtung und Größe wählen. Das Raster zeigt eine Live-Vorschau.
+
+**Dimmer öffnen** stellt die Dimmer auf voll, solange das Pixel-Map läuft, **Weiß-Kanal nutzen** schickt den Weißanteil einer Farbe an eine weiße LED. Ein Pixel-Map kann wie jede andere Funktion auf einen Konsolen-Knopf, in eine Collection oder in die Show-Timeline.
 
 ## Virtual Console
 
@@ -356,6 +369,18 @@ Jeder Kanaltyp hat am Simple Desk sein eigenes kleines Icon. Der Typ kommt aus d
 
 Farbkanäle zeigen einen Punkt in ihrer Farbe. Dimmer ist ein halb gefüllter Kreis, Pan und Tilt sind Pfeile in ihre Richtung, und die Fein-Kanäle von Pan und Tilt haben kleine Striche am Pfeil. Shutter oder Strobo ist ein Blitz, Geschwindigkeit ein Doppelpfeil, Gobo eine Scheibe mit Löchern, Prisma ein Dreieck, Beam oder Zoom ein Lichtkegel, und ein Zahnrad markiert Wartungskanäle wie Lampe an oder Reset.
 
+### Paletten
+
+Eine Palette ist ein gespeicherter Look für deine Lampen: eine Farbe, eine Position, eine Beam-Einstellung (Gobo, Prisma, Shutter) oder eine Intensität. Der Paletten-Pool liegt unten im Simple Desk.
+
+1. Die Kanäle am Desk einstellen, zum Beispiel die Rot-, Grün- und Blau-Fader deiner Pars.
+2. **Palette speichern…** drücken, einen Namen geben, die Art wählen und **Speichern** drücken. Die Palette übernimmt nur die Desk-Kanäle dieser Art.
+3. Ein Klick auf eine Palette legt sie auf den Desk; solange sie auf den Lampen liegt, hat sie einen orangen Rahmen. Nochmal klicken nimmt sie wieder weg.
+
+Rechtsklick auf eine Palette: **Vom Desk aktualisieren** (durch die aktuellen Desk-Werte ersetzen), umbenennen (oder Doppelklick), einen Knopf dafür in die Konsole legen oder löschen.
+
+Paletten wirken überall: In einer Szene fügt **+ Palette** eine Palette hinzu, die Szene übernimmt dann deren Werte. Aktualisierst du die Palette später, ändern sich alle Szenen und Knöpfe mit, die sie nutzen; du änderst "Rot" also einmal statt in zwanzig Szenen. Werte, die du in der Szene selbst auf demselben Kanal setzt, gewinnen gegen die Palette. In der Konsole legt der **Paletten-Knopf** (im Bearbeiten-Modus) eine Palette wie ein Preset auf die Lampen und nimmt sie wieder weg.
+
 ## Monitor
 
 - **Kanäle** zeigt alle 512 Werte eines Universums als Raster. Die Legende oben erklärt Farben und Kürzel (DIM, R, G, B, PAN, TILT, STRB und so weiter), ein heller Strich markiert, wo ein Fixture beginnt, und benachbarte Fixtures haben unterschiedliche Töne. Mit der Maus über einem Feld siehst du Fixture, Kategorie und Kanal.
@@ -395,6 +420,16 @@ Der Tab [Show](tab:show) plant ein ganzes Set im Voraus, auf einer Zeitleiste wi
 - Klick oder zieh auf dem Zeitlineal, um an eine Stelle zu springen; die Show spielt von dort, Effekte laufen in der richtigen Phase weiter.
 - Das Mausrad scrollt durch die Zeit, **Strg+Mausrad** zoomt an der Maus, **Shift+Mausrad** scrollt die Spuren, und mit der rechten Maustaste ziehst du die Ansicht. **Ganze Show** passt alles auf den Bildschirm.
 - Eine laufende Show arbeitet mit der Konsole zusammen. Wenn du auf der Konsole etwas startest, übernimmt es diese Lampen; **ALLES STOPP** stoppt auch die Show.
+
+### Audio-Spur
+
+Jede Show hat unten in der Timeline eine Audio-Spur für den Song oder das DJ-Set, zu dem die Show gehört.
+
+- Klick auf die leere Audio-Spur oder zieh eine Datei ins Fenster, um sie zu laden: MP3, WAV, FLAC, OGG und M4A gehen. Die Wellenform zeigt laute und leise Stellen, so kannst du Clips auf Drops und Breaks legen.
+- Zieh die Wellenform, um den Song zeitlich zu verschieben; er rastet bei 0:00, am Abspielkopf und an Clip-Anfängen ein. Rechtsklick für **Am Abspielkopf starten**, **Showlänge = Songende**, eine andere Datei oder Entfernen.
+- Ein Klick wählt die Wellenform aus; rechts stehen dann Startzeit, Lautstärke, Stumm und dieselben Knöpfe.
+
+Beim Abspielen läuft der Song mit und das Licht folgt der Musik: die Show-Uhr hängt am Song, und wenn du in der Show springst, springt der Song mit. Das Augen-Symbol schaltet den Song stumm, ohne ihn zu entfernen. Die Audiodatei wird nicht in die Show-Datei kopiert; sie wird neben der Show-Datei wiedergefunden, also leg beide zusammen, wenn du sie auf einen anderen PC bringst.
 
 ## Bühne
 
@@ -445,6 +480,23 @@ In der Ansicht drehst du die Kamera mit der linken Maustaste, verschiebst sie mi
 
 **Eigenes Fenster** in der Ansicht, **Datei > Bühnenfenster öffnen** oder **Shift+F9** öffnet die 3D-Ansicht in einem eigenen Fenster. Zieh es auf einen zweiten Bildschirm und behalte das Programm auf dem Hauptbildschirm; **Vollbild** oder **F11** füllt diesen Bildschirm, **Esc** beendet das Vollbild. Schließen wie jedes andere Fenster. Das Fenster hat seine eigene Kamera, Tab und Fenster können also verschiedene Ansichten zeigen.
 
+## Web-Fernbedienung
+
+Steuere das Programm von Handy oder Tablet im selben Netzwerk, im Browser, ohne etwas zu installieren.
+
+1. Einstellungen > Web-Fernbedienung öffnen und **Handys und Tablets dürfen dieses Programm steuern** anhaken. Eine PIN setzen; ohne PIN kann jeder im Netzwerk dein Licht steuern.
+2. Den QR-Code mit dem Handy scannen oder die dort gezeigte Adresse (zum Beispiel http://192.168.0.10:8787) im Browser eintippen. Fragt Windows nach der Firewall, den Zugriff für private Netzwerke erlauben.
+3. Einmal die PIN eingeben; das Handy merkt sie sich.
+
+Die Fernbedienung hat vier Teile:
+
+- **Konsole**: deine Konsolenseiten mit Knöpfen, Presets, Paletten, Fadern, XY-Pads, Farbfeldern, Cue-Listen, Uhren und dem Tempo-Rad. Auf dem Handy werden sie nach ihren Überschriften in ein Raster sortiert, auf dem Tablet erscheinen sie wie am PC. Das Zahnrad schaltet zwischen den beiden Layouts um.
+- **Cues**: jede Cue-Liste mit großem GO, dazu ein GO für die zuletzt benutzte Cue-Liste.
+- **Show**: Shows abspielen, pausieren und stoppen, die Zeit sehen und auf den Balken tippen, um zu springen.
+- **Master**: Grand Master, BPM mit TAP, GO und Zurück, BLACKOUT, ALLES STOPP und Desk freigeben.
+
+Über das Zahnrad schaltest du außerdem das Design zwischen Hell, Dunkel und Midnight um und öffnest den Vollbildmodus. Im Browser-Menü legt **Zum Startbildschirm hinzufügen** die Fernbedienung wie eine App aufs Handy. Die Fernbedienung nutzt die Sprache des Programms. Mehrere Handys können gleichzeitig verbunden sein; die Einstellungsseite zeigt, wie viele.
+
 ## Wie die Ausgabe gemischt wird
 
 Für jeden Kanal berechnet das Programm etwa 44-mal pro Sekunde einen Wert:
@@ -468,6 +520,7 @@ Für jeden Kanal berechnet das Programm etwa 44-mal pro Sekunde einen Wert:
 - **Strg+Hoch / Strg+Runter**: Grand Master hoch oder runter, **Strg+Pos1 / Strg+Ende**: Grand Master auf 100 % oder 0 %
 - **Strg+R**: alle Simple-Desk-Kanäle freigeben
 - **Bild hoch / Bild runter**: vorherige oder nächste Konsolen-Seite, **Strg+1 … Strg+5**: Konsolen-Seite 1 bis 5
+- **Strg+G**: GO in der zuletzt benutzten Cue-Liste, **Strg+Shift+G**: einen Cue zurück
 - **Strg+E**: Konsole Bearbeiten an oder aus
 - **F2 … F9**: Fixtures, Funktionen, Virtual Console, Simple Desk, Ein- / Ausgänge, Monitor, Show, Bühne
 - **Shift+F9**: Bühnenfenster öffnen oder schließen, **F11** im Bühnenfenster: Vollbild
@@ -514,6 +567,10 @@ Die Show-Hotkeys mit ihrer Aktion. Auf die Taste klicken, um sie zu ändern, X z
 ### Controller
 
 MIDI-Controller, siehe das Kapitel Controller (MIDI).
+
+### Web-Fernbedienung
+
+Schaltet die Web-Fernbedienung ein und aus, legt den Port (8787, solange kein anderes Programm ihn braucht) und die PIN fest und zeigt Adresse, QR-Code und wie viele Geräte verbunden sind. Siehe das Kapitel Web-Fernbedienung.
 
 ### Fehler und Konflikte
 

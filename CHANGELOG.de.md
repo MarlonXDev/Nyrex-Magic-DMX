@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.0] - 2026-12-15
+- Neu: Audio-Spur in der Show: Song oder DJ-Set laden (MP3, WAV, FLAC, OGG, M4A), Wellenform unter den Spuren, mit Einrasten verschieben, Lautstärke und Stumm; die Show bleibt im Takt mit dem Song und springt mit
+- Neu: Chaser-Schritte können auf GO warten, so wird ein Chaser zur Cue-Liste; die Cue-Liste hat einen großen GO-Knopf, Zurück, Stopp, einen Fortschrittsbalken und zeigt den nächsten Cue
+- Neu: GO und Zurück für die zuletzt benutzte Cue-Liste als Hotkeys (Strg+G, Strg+Shift+G)
+- Neu: Paletten für Farbe, Position, Beam und Intensität, gespeichert aus dem Simple Desk; Szenen und Konsolen-Knöpfe nutzen sie und ändern sich mit, wenn eine Palette sich ändert
+- Neu: Paletten-Pool unten im Simple Desk und Paletten-Knöpfe für die Konsole
+- Neu: Funktion Pixel-Map: ein Raster aus RGB-Lampen mit Regenbogen, Verlauf, Welle, Ringen, Plasma, laufendem Balken, Funkeln, Regen, Feuer oder einem Bild, BPM-Sync und Live-Vorschau
+- Neu: Web-Fernbedienung für Handys und Tablets im selben Netzwerk: Konsolenseiten, Cue-Listen mit GO, Show-Steuerung und Master-Regler im Browser, mit QR-Code, optionaler PIN und den Designs Hell, Dunkel und Midnight
+- Neu: Einstellungsseite Web-Fernbedienung
+
 ## [0.6.0] - 2026-12-15
 - Neu: 61 weitere Sprachen, insgesamt 63: europäische Sprachen von Französisch, Spanisch und Portugiesisch bis Polnisch, Ukrainisch, Griechisch und Isländisch, dazu Türkisch, Kasachisch, Usbekisch, Aserbaidschanisch, Mongolisch, Japanisch, Chinesisch (vereinfacht und traditionell), Koreanisch, Vietnamesisch, Indonesisch, Malaiisch, Filipino, Thai, Georgisch, Armenisch, Amharisch, Suaheli, Hausa, Zulu, Afrikaans, Arabisch, Persisch, Urdu und Hebräisch
 - Neu: Suche in der Sprachliste nach eigenem Namen, englischem oder deutschem Namen oder Sprachcode; Enter nimmt den ersten Treffer

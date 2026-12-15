@@ -53,6 +53,12 @@ fn truncate(p: &egui::Painter, text: &str, font: FontId, width: f32) -> String {
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    egui::TopBottomPanel::bottom("pal_pool_panel")
+        .resizable(true)
+        .default_height(236.0)
+        .height_range(90.0..=420.0)
+        .frame(egui::Frame::new().fill(theme::PANEL()).inner_margin(egui::Margin::symmetric(8, 2)))
+        .show_inside(ui, |ui| super::palettes::pool(app, ui));
     let nu = app.project.universes.len();
     app.desk.universe = app.desk.universe.min(nu.saturating_sub(1));
     let u = app.desk.universe;

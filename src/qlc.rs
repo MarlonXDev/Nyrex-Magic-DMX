@@ -496,7 +496,7 @@ pub fn import_workspace(text: &str, lookup: &dyn Fn(&str, &str) -> Option<Fixtur
                 if child(*f, "ChannelGroupsVal").is_some() {
                     *skipped.entry("channel group values in scenes".into()).or_default() += 1;
                 }
-                Some(FunctionBody::Scene { values })
+                Some(FunctionBody::Scene { values, palettes: Vec::new() })
             }
             "Chaser" | "Sequence" => {
                 let modes = child(*f, "SpeedModes");
@@ -538,7 +538,7 @@ pub fn import_workspace(text: &str, lookup: &dyn Fn(&str, &str) -> Option<Fixtur
                             name: format!("{name} – step {}", si + 1),
                             fade_in: 0.0,
                             fade_out: 0.0,
-                            body: FunctionBody::Scene { values },
+                            body: FunctionBody::Scene { values, palettes: Vec::new() },
                         });
                         let _ = bound;
                         Some(sid)
@@ -567,7 +567,7 @@ pub fn import_workspace(text: &str, lookup: &dyn Fn(&str, &str) -> Option<Fixtur
                     } else {
                         (unit(fade_ms), unit((total_ms - fade_ms).max(0.0)))
                     };
-                    steps.push(ChaserStep { function: target, fade, hold, note: s.attribute("Note").unwrap_or("").to_string() });
+                    steps.push(ChaserStep { function: target, fade, hold, note: s.attribute("Note").unwrap_or("").to_string(), go: false });
                 }
                 if text_of(*f, "Direction") == "Backward" {
                     steps.reverse();

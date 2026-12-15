@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod audio;
 mod changelog;
 mod conflicts;
 mod crash;
@@ -13,6 +14,7 @@ mod lang_files;
 mod library;
 mod midi;
 mod model;
+mod pixelmap;
 mod qlc;
 mod rtl;
 mod scene3d;
@@ -20,6 +22,7 @@ mod settings;
 mod templates;
 mod ui;
 mod update;
+mod web;
 
 use std::path::PathBuf;
 

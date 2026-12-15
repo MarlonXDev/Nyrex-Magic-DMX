@@ -14,6 +14,7 @@ pub enum Page {
     Updates,
     Hotkeys,
     Controllers,
+    Remote,
     Diagnostics,
     About,
 }
@@ -39,6 +40,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             (Page::Updates, "settings.updates"),
             (Page::Hotkeys, "settings.hotkeys"),
             (Page::Controllers, "settings.controllers"),
+            (Page::Remote, "settings.remote"),
             (Page::Diagnostics, "settings.diagnostics"),
             (Page::About, "settings.about"),
         ] {
@@ -62,6 +64,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             Page::Diagnostics => diagnostics(app, ui),
             Page::Updates => updates(app, ui),
             Page::Controllers => super::controllers::show(app, ui),
+            Page::Remote => remote_page(app, ui),
             Page::About => about_page(app, ui),
         });
     });
@@ -581,6 +584,11 @@ const THIRD_PARTY: &[(&str, &str)] = &[
     ("chrono", "https://github.com/chronotope/chrono"),
     ("unicode-bidi", "https://github.com/servo/unicode-bidi"),
     ("arabic_reshaper", "https://github.com/YouSafe/arabic_reshaper"),
+    ("rodio", "https://github.com/RustAudio/rodio"),
+    ("cpal", "https://github.com/RustAudio/cpal"),
+    ("Symphonia", "https://github.com/pdeljanov/Symphonia"),
+    ("tiny_http", "https://github.com/tiny-http/tiny-http"),
+    ("qrcode", "https://github.com/kennytm/qrcode-rust"),
 ];
 
 const LICENSE: &str = include_str!("../../LICENSE");
@@ -669,5 +677,101 @@ pub fn about(app: &mut App, ui: &mut egui::Ui) {
             app.st.page = Page::About;
             app.overlay = Some(super::Overlay::Settings);
         }
+    });
+}
+
+fn remote_page(app: &mut App, ui: &mut egui::Ui) {
+    ui.heading(t("settings.remote"));
+    ui.add_space(4.0);
+    ui.label(RichText::new(t("web.intro")).color(theme::DIM()));
+    ui.add_space(10.0);
+    let before = app.settings.clone();
+    egui::Grid::new("remote_grid").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
+        ui.label(t("web.enable"));
+        ui.checkbox(&mut app.settings.web_enabled, t("web.enable_text"));
+        ui.end_row();
+        ui.label(t("web.port"));
+        ui.add(egui::DragValue::new(&mut app.settings.web_port).range(1024..=65535).speed(1.0));
+        ui.end_row();
+        ui.label(t("web.pin"));
+        ui.horizontal(|ui| {
+            let r = ui.add(egui::TextEdit::singleline(&mut app.settings.web_pin).desired_width(110.0).char_limit(8).hint_text("1234"));
+            if r.changed() {
+                app.settings.web_pin.retain(|c| c.is_ascii_digit());
+            }
+            ui.label(RichText::new(t("web.pin_hint")).size(11.5).color(theme::DIM()));
+        });
+        ui.end_row();
+    });
+    if app.settings != before {
+        app.settings.save();
+    }
+    ui.add_space(12.0);
+    if !app.settings.web_enabled {
+        theme::note(ui, &t("web.off"));
+        return;
+    }
+    if let Some(e) = &app.remote.error {
+        ui.label(RichText::new(tf("web.error", &[("e", e.clone()), ("p", app.settings.web_port.to_string())])).color(theme::RED));
+        return;
+    }
+    let Some(srv) = app.remote.server.as_ref() else { return };
+    let port = srv.port;
+    let clients = srv.active_clients();
+    let urls: Vec<String> = crate::web::lan_addresses().into_iter().map(|ip| format!("http://{ip}:{port}")).collect();
+    ui.horizontal(|ui| {
+        theme::led(ui.painter(), ui.cursor().min + egui::vec2(6.0, 9.0), true, theme::GREEN);
+        ui.add_space(16.0);
+        ui.label(RichText::new(tf("web.running", &[("p", port.to_string())])).color(theme::STRONG()));
+        ui.label(RichText::new(tf("web.clients", &[("n", clients.to_string())])).color(theme::DIM()));
+    });
+    ui.add_space(8.0);
+    if urls.is_empty() {
+        theme::note(ui, &t("web.no_network"));
+        return;
+    }
+    ui.horizontal_top(|ui| {
+        if let Some((w, m)) = crate::web::qr_modules(&urls[0]) {
+            let quiet = 3;
+            let n = w + quiet * 2;
+            let size = 190.0;
+            let cell = size / n as f32;
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(rect, egui::CornerRadius::ZERO, egui::Color32::WHITE);
+            for y in 0..w {
+                for x in 0..w {
+                    if m[y * w + x] {
+                        let r = egui::Rect::from_min_size(
+                            rect.min + egui::vec2((x + quiet) as f32 * cell, (y + quiet) as f32 * cell),
+                            egui::vec2(cell + 0.3, cell + 0.3),
+                        );
+                        p.rect_filled(r, egui::CornerRadius::ZERO, egui::Color32::BLACK);
+                    }
+                }
+            }
+        }
+        ui.add_space(16.0);
+        ui.vertical(|ui| {
+            ui.label(RichText::new(t("web.open_on_phone")).color(theme::DIM()));
+            ui.add_space(4.0);
+            for u in &urls {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(u).monospace().size(14.0).color(theme::STRONG()));
+                    if ui.small_button(t("web.copy")).clicked() {
+                        ui.ctx().copy_text(u.clone());
+                    }
+                    if ui.small_button(t("web.open")).clicked() {
+                        let _ = open::that(u);
+                    }
+                });
+            }
+            ui.add_space(10.0);
+            ui.label(RichText::new(t("web.steps")).size(12.0).color(theme::TEXT()));
+            if app.settings.web_pin.trim().is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new(t("web.no_pin_warning")).size(12.0).color(theme::YELLOW));
+            }
+        });
     });
 }

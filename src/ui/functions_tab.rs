@@ -12,13 +12,14 @@ pub struct State {
     filter: String,
     confirm_delete: Option<u32>,
     gallery: Option<u8>,
+    px_brush: Option<u32>,
 }
 
 fn new_function(app: &mut App, ft: FunctionType) {
     let id = app.project.alloc_id();
     let n = app.project.functions.iter().filter(|f| f.ftype() == ft).count() + 1;
     let body = match ft {
-        FunctionType::Scene => FunctionBody::Scene { values: Vec::new() },
+        FunctionType::Scene => FunctionBody::Scene { values: Vec::new(), palettes: Vec::new() },
         FunctionType::Chaser => FunctionBody::Chaser { steps: Vec::new(), order: RunOrder::Loop, bpm_mode: false },
         FunctionType::Effect => {
             let mut e = EffectParams::new(EffectKind::Rainbow);
@@ -26,6 +27,15 @@ fn new_function(app: &mut App, ft: FunctionType) {
             FunctionBody::Effect(e)
         }
         FunctionType::Collection => FunctionBody::Collection { members: Vec::new() },
+        FunctionType::PixelMap => {
+            let mut pm = PixelMapParams::default();
+            let rgb = rgb_fixtures(app);
+            if !rgb.is_empty() {
+                pm.resize((rgb.len() as u16).clamp(1, 16), ((rgb.len() as f32 / 16.0).ceil() as u16).max(1));
+                fill_grid(&mut pm, &rgb, false);
+            }
+            FunctionBody::PixelMap(pm)
+        }
     };
     app.project.functions.push(Function { id, name: format!("{} {n}", t(ft.key())), fade_in: 0.0, fade_out: 0.0, body });
     app.fns.selected = Some(id);
@@ -372,10 +382,11 @@ fn editor(app: &mut App, ui: &mut egui::Ui, mut f: Function, running: bool) {
     ui.add_space(6.0);
     let fid = f.id;
     match &mut f.body {
-        FunctionBody::Scene { values } => scene_editor(app, ui, fid, values),
+        FunctionBody::Scene { values, palettes } => scene_editor(app, ui, fid, values, palettes),
         FunctionBody::Chaser { steps, order, bpm_mode } => chaser_editor(app, ui, steps, order, bpm_mode),
         FunctionBody::Effect(e) => effect_editor(app, ui, e),
         FunctionBody::Collection { members } => collection_editor(app, ui, fid, members),
+        FunctionBody::PixelMap(pm) => pixelmap_editor(app, ui, fid, pm),
     }
     if f != before {
         if let Some(m) = app.project.function_mut(f.id) {
@@ -385,7 +396,62 @@ fn editor(app: &mut App, ui: &mut egui::Ui, mut f: Function, running: bool) {
     }
 }
 
-fn scene_editor(app: &mut App, ui: &mut egui::Ui, fid: u32, values: &mut Vec<SceneValue>) {
+fn scene_palettes(app: &mut App, ui: &mut egui::Ui, values: &mut Vec<SceneValue>, palettes: &mut Vec<u32>) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(t("pal.in_scene")).color(theme::DIM()));
+        let mut remove = None;
+        for (i, pid) in palettes.iter().enumerate() {
+            let (name, kind) = app
+                .project
+                .palette(*pid)
+                .map(|p| (p.name.clone(), t(p.kind.key())))
+                .unwrap_or_else(|| (t("common.missing"), String::new()));
+            let sw = app.project.palette_swatch(*pid);
+            ui.add_space(2.0);
+            egui::Frame::new()
+                .fill(theme::CARD())
+                .stroke(Stroke::new(1.0_f32, theme::LINE()))
+                .inner_margin(egui::Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(c) = sw {
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                            ui.painter().rect_filled(r, egui::CornerRadius::same(1), theme::rgb(c));
+                        }
+                        ui.label(RichText::new(&name).color(theme::STRONG()));
+                        ui.label(RichText::new(kind).size(10.5).color(theme::DIM()));
+                        if ui.small_button("✖").on_hover_text(t("pal.remove_from_scene")).clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                });
+        }
+        if let Some(i) = remove {
+            palettes.remove(i);
+        }
+        let avail: Vec<(u32, String, String)> =
+            app.project.palettes.iter().filter(|p| !palettes.contains(&p.id)).map(|p| (p.id, p.name.clone(), t(p.kind.key()))).collect();
+        if !avail.is_empty() {
+            egui::ComboBox::from_id_salt("scene_add_pal").selected_text(t("pal.add_to_scene")).width(150.0).show_ui(ui, |ui| {
+                for (id, name, kind) in &avail {
+                    if ui.selectable_label(false, format!("{name}  ·  {kind}")).clicked() {
+                        if let Some(p) = app.project.palette(*id) {
+                            values.retain(|v| !p.values.iter().any(|q| q.fixture == v.fixture && q.channel == v.channel));
+                        }
+                        palettes.push(*id);
+                    }
+                }
+            });
+        } else if app.project.palettes.is_empty() {
+            ui.label(RichText::new(t("pal.none_yet")).size(11.5).color(theme::DIM()));
+        }
+        theme::hint(ui, &t("pal.scene_hint"));
+    });
+}
+
+fn scene_editor(app: &mut App, ui: &mut egui::Ui, fid: u32, values: &mut Vec<SceneValue>, palettes: &mut Vec<u32>) {
+    scene_palettes(app, ui, values, palettes);
+    ui.add_space(4.0);
     {
         ui.horizontal_wrapped(|ui| {
             if ui.button(t("scene.capture")).on_hover_text(t("scene.capture_hint")).clicked() {
@@ -536,11 +602,12 @@ fn chaser_editor(app: &mut App, ui: &mut egui::Ui, steps: &mut Vec<ChaserStep>, 
     let unit = if *bpm_mode { t("chaser.beats") } else { "s".to_string() };
     let mut remove = None;
     let mut swap = None;
-    egui::Grid::new("steps").striped(true).num_columns(6).spacing([10.0, 4.0]).show(ui, |ui| {
+    egui::Grid::new("steps").striped(true).num_columns(7).spacing([10.0, 4.0]).show(ui, |ui| {
         ui.label(RichText::new("#").color(theme::DIM()));
         ui.label(RichText::new(t("chaser.scene")).color(theme::DIM()));
         ui.label(RichText::new(t("chaser.fade")).color(theme::DIM()));
         ui.label(RichText::new(t("chaser.hold")).color(theme::DIM()));
+        ui.label(RichText::new(t("chaser.go")).color(theme::DIM())).on_hover_text(t("chaser.go_hint"));
         ui.label(RichText::new(t("chaser.note")).color(theme::DIM()));
         ui.label("");
         ui.end_row();
@@ -557,6 +624,7 @@ fn chaser_editor(app: &mut App, ui: &mut egui::Ui, steps: &mut Vec<ChaserStep>, 
             ui.add(egui::DragValue::new(&mut s.fade).range(0.0..=600.0).speed(0.05).max_decimals(2).suffix(format!(" {unit}")));
             ui.add(egui::DragValue::new(&mut s.hold).range(0.0..=3600.0).speed(0.05).max_decimals(2).suffix(format!(" {unit}")))
                 .on_hover_text(t("chaser.hold_hint"));
+            ui.checkbox(&mut s.go, "").on_hover_text(t("chaser.go_hint"));
             ui.add(egui::TextEdit::singleline(&mut s.note).desired_width(140.0));
             ui.horizontal(|ui| {
                 if i > 0 && theme::arrow_button(ui, true).clicked() {
@@ -583,12 +651,12 @@ fn chaser_editor(app: &mut App, ui: &mut egui::Ui, steps: &mut Vec<ChaserStep>, 
         let (fade, hold) = steps.last().map(|s| (s.fade, s.hold)).unwrap_or((0.0, 1.0));
         if ui.button(t("chaser.add_step")).clicked() {
             if let Some((id, _)) = scenes.first() {
-                steps.push(ChaserStep { function: *id, fade, hold, note: String::new() });
+                steps.push(ChaserStep { function: *id, fade, hold, note: String::new(), go: false });
             }
         }
         if ui.button(t("chaser.add_all")).clicked() {
             for (id, _) in &scenes {
-                steps.push(ChaserStep { function: *id, fade, hold, note: String::new() });
+                steps.push(ChaserStep { function: *id, fade, hold, note: String::new(), go: false });
             }
         }
         if ui.button(t("chaser.set_all")).on_hover_text(t("chaser.set_all_hint")).clicked() {
@@ -871,4 +939,216 @@ fn collection_editor(app: &mut App, ui: &mut egui::Ui, fid: u32, members: &mut V
             }
         }
     }
+}
+
+fn rgb_fixtures(app: &App) -> Vec<u32> {
+    let mut v: Vec<&Fixture> =
+        app.project.fixtures.iter().filter(|f| f.has(ChannelKind::Red) && f.has(ChannelKind::Green) && f.has(ChannelKind::Blue)).collect();
+    v.sort_by_key(|f| (f.universe, f.address));
+    v.into_iter().map(|f| f.id).collect()
+}
+
+fn fill_grid(pm: &mut PixelMapParams, fixtures: &[u32], snake: bool) {
+    let cols = pm.cols.max(1) as usize;
+    let need_rows = fixtures.len().div_ceil(cols).max(1) as u16;
+    if need_rows > pm.rows {
+        pm.resize(pm.cols, need_rows.min(64));
+    }
+    for c in pm.cells.iter_mut() {
+        *c = None;
+    }
+    for (i, id) in fixtures.iter().enumerate() {
+        let row = i / cols;
+        let mut col = i % cols;
+        if snake && row % 2 == 1 {
+            col = cols - 1 - col;
+        }
+        if let Some(c) = pm.cells.get_mut(row * cols + col) {
+            *c = Some(*id);
+        }
+    }
+}
+
+fn pixelmap_editor(app: &mut App, ui: &mut egui::Ui, fid: u32, pm: &mut PixelMapParams) {
+    let rgb = rgb_fixtures(app);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(t("px.grid"));
+        let (mut c, mut r) = (pm.cols, pm.rows);
+        let a = ui.add(egui::DragValue::new(&mut c).range(1..=64).speed(0.1).prefix(format!("{} ", t("px.cols"))));
+        ui.label("×");
+        let b = ui.add(egui::DragValue::new(&mut r).range(1..=64).speed(0.1).prefix(format!("{} ", t("px.rows"))));
+        if (a.changed() || b.changed()) && (c != pm.cols || r != pm.rows) {
+            pm.resize(c, r);
+        }
+        ui.separator();
+        if ui.button(t("px.fill")).on_hover_text(t("px.fill_tip")).clicked() {
+            fill_grid(pm, &rgb, false);
+        }
+        if ui.button(t("px.fill_snake")).on_hover_text(t("px.fill_snake_tip")).clicked() {
+            fill_grid(pm, &rgb, true);
+        }
+        if ui.button(t("px.clear")).clicked() {
+            for c in pm.cells.iter_mut() {
+                *c = None;
+            }
+        }
+        theme::hint(ui, &t("px.hint"));
+    });
+    ui.add_space(6.0);
+    let running = app.engine.with(|s| s.is_running(fid));
+    let (time, beat) = app.engine.with(|s| (s.time(), s.beat_phase()));
+    let ph = crate::pixelmap::phase(pm, time, beat);
+    let img = if pm.pattern == PixelPattern::Image { crate::pixelmap::image(&pm.image) } else { None };
+    let avail = ui.available_width().min(900.0);
+    let cell = (avail / pm.cols.max(1) as f32).clamp(14.0, 56.0);
+    let size = Vec2::new(cell * pm.cols as f32, cell * pm.rows as f32);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, CornerRadius::ZERO, theme::n(14, 14, 16));
+    let hover = resp.hover_pos();
+    let mut clicked_cell = None;
+    let names: std::collections::HashMap<u32, String> = app.project.fixtures.iter().map(|f| (f.id, f.name.clone())).collect();
+    for row in 0..pm.rows as usize {
+        for col in 0..pm.cols as usize {
+            let r = Rect::from_min_size(Pos2::new(rect.left() + col as f32 * cell, rect.top() + row as f32 * cell), Vec2::splat(cell))
+                .shrink(1.5);
+            let fx = pm.cell(col, row);
+            let c = crate::pixelmap::sample(pm, col, row, ph, img.as_deref());
+            let col32 = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
+            if fx.is_some() {
+                p.rect_filled(r, CornerRadius::same(2), col32);
+            } else {
+                p.rect_filled(r, CornerRadius::same(2), col32.gamma_multiply(0.12));
+                p.rect_stroke(r, CornerRadius::same(2), Stroke::new(1.0_f32, theme::n(44, 44, 50)), egui::StrokeKind::Inside);
+            }
+            if let Some(id) = fx {
+                if cell >= 30.0 {
+                    let name = names.get(&id).cloned().unwrap_or_default();
+                    let short: String = name.chars().take(((cell / 7.0) as usize).max(2)).collect();
+                    let lum = c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1;
+                    p.text(
+                        r.center_bottom() + Vec2::new(0.0, -3.0),
+                        Align2::CENTER_BOTTOM,
+                        short,
+                        FontId::proportional(9.5),
+                        if lum > 0.55 { Color32::BLACK } else { Color32::WHITE },
+                    );
+                }
+            }
+            if hover.map(|h| r.expand(1.5).contains(h)).unwrap_or(false) {
+                p.rect_stroke(r, CornerRadius::same(2), Stroke::new(2.0_f32, theme::ACCENT()), egui::StrokeKind::Inside);
+                if resp.clicked() {
+                    clicked_cell = Some((col, row, false));
+                } else if resp.secondary_clicked() {
+                    clicked_cell = Some((col, row, true));
+                }
+            }
+        }
+    }
+    if let Some((col, row, clear)) = clicked_cell {
+        let idx = row * pm.cols as usize + col;
+        if clear {
+            if let Some(c) = pm.cells.get_mut(idx) {
+                *c = None;
+            }
+        } else if let Some(b) = app.fns.px_brush.or_else(|| rgb.iter().copied().find(|id| !pm.cells.contains(&Some(*id)))) {
+            for c in pm.cells.iter_mut() {
+                if *c == Some(b) {
+                    *c = None;
+                }
+            }
+            if let Some(c) = pm.cells.get_mut(idx) {
+                *c = Some(b);
+            }
+            app.fns.px_brush = rgb.iter().copied().find(|id| !pm.cells.contains(&Some(*id)));
+        }
+    }
+    let _ = running;
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(t("px.brush")).color(theme::DIM()));
+        for id in &rgb {
+            let placed = pm.cells.contains(&Some(*id));
+            let sel = app.fns.px_brush == Some(*id);
+            let name = names.get(id).cloned().unwrap_or_default();
+            let txt = RichText::new(if placed { format!("{name} ✓") } else { name }).color(if placed && !sel {
+                theme::DIM()
+            } else {
+                theme::TEXT()
+            });
+            if ui.selectable_label(sel, txt).clicked() {
+                app.fns.px_brush = if sel { None } else { Some(*id) };
+            }
+        }
+        if rgb.is_empty() {
+            theme::note(ui, &t("px.no_rgb"));
+        }
+    });
+    ui.add_space(8.0);
+    egui::Grid::new("px_params").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+        ui.label(t("px.pattern"));
+        egui::ComboBox::from_id_salt("px_pat").width(180.0).selected_text(t(pm.pattern.key())).show_ui(ui, |ui| {
+            for pat in PixelPattern::ALL {
+                ui.selectable_value(&mut pm.pattern, pat, t(pat.key()));
+            }
+        });
+        ui.end_row();
+        if pm.pattern.uses_colors() {
+            ui.label(t("px.colors"));
+            ui.horizontal(|ui| {
+                egui::color_picker::color_edit_button_srgb(ui, &mut pm.color_a);
+                ui.label(RichText::new(t("px.on")).color(theme::DIM()));
+                egui::color_picker::color_edit_button_srgb(ui, &mut pm.color_b);
+                ui.label(RichText::new(t("px.background")).color(theme::DIM()));
+                if ui.small_button("⇄").on_hover_text(t("px.swap")).clicked() {
+                    std::mem::swap(&mut pm.color_a, &mut pm.color_b);
+                }
+            });
+            ui.end_row();
+        }
+        if pm.pattern == PixelPattern::Image {
+            ui.label(t("px.image_file"));
+            ui.horizontal(|ui| {
+                let name = std::path::Path::new(&pm.image)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| t("px.no_image"));
+                ui.label(RichText::new(name).color(theme::STRONG()));
+                if ui.button(t("px.pick_image")).clicked() {
+                    if let Some(f) = rfd::FileDialog::new().add_filter(t("px.images"), &["png", "jpg", "jpeg"]).pick_file() {
+                        crate::pixelmap::forget_image(&pm.image);
+                        pm.image = f.to_string_lossy().to_string();
+                    }
+                }
+                if !pm.image.is_empty() && crate::pixelmap::image_failed(&pm.image) {
+                    ui.label(RichText::new(t("px.image_failed")).color(theme::RED));
+                }
+            });
+            ui.end_row();
+        }
+        ui.label(t("px.speed"));
+        ui.horizontal(|ui| {
+            if pm.bpm_sync {
+                ui.add(egui::DragValue::new(&mut pm.beats).range(0.25..=64.0).speed(0.05).suffix(format!(" {}", t("chaser.beats"))));
+            } else {
+                ui.add(egui::Slider::new(&mut pm.speed, 0.0..=4.0).suffix(" /s").fixed_decimals(2));
+            }
+            ui.checkbox(&mut pm.bpm_sync, t("px.bpm"));
+            ui.checkbox(&mut pm.reverse, t("px.reverse"));
+        });
+        ui.end_row();
+        ui.label(t("px.direction"));
+        ui.add(egui::Slider::new(&mut pm.angle, 0.0..=360.0).suffix("°").fixed_decimals(0));
+        ui.end_row();
+        ui.label(t("px.size"));
+        ui.add(egui::Slider::new(&mut pm.scale, 0.25..=8.0).logarithmic(true).fixed_decimals(2));
+        ui.end_row();
+        ui.label(t("px.output"));
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut pm.open_dimmer, t("fx.open_dimmer"));
+            ui.checkbox(&mut pm.use_white, t("fx.use_white"));
+        });
+        ui.end_row();
+    });
 }
