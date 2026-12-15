@@ -481,20 +481,23 @@ In the view, drag with the left mouse button to turn the camera, with the right 
 
 ## Web remote
 
-Control the program from a phone or tablet in the same network, in the browser, without installing anything.
+Control the program from a phone, a tablet or another PC in the same network, in the browser, without installing anything.
 
-1. Open Settings > Web remote and tick **Allow phones and tablets to control this program**. Set a PIN; without one, everyone in the network can control your lights.
+1. Open Settings > Web remote and tick **Allow phones and tablets to control this program**. Set a PIN of 4 to 8 digits; without one, everyone in the network can control your lights. The PIN applies as soon as it has 4 digits, without restarting anything.
 2. Scan the QR code with the phone, or type the address shown there (for example http://192.168.0.10:8787) into its browser. If Windows asks about the firewall, allow access for private networks.
-3. Enter the PIN once; the phone remembers it.
+3. Enter the PIN on the login screen, with the keypad or the keyboard. With **Remember this device** ticked, the device keeps the PIN. After 5 wrong tries the login waits 30 seconds.
 
-The remote has four parts:
+The remote has five parts:
 
-- **Console**: your console pages with buttons, presets, palettes, faders, XY pads, color fields, cue lists, clocks and the speed dial. On a phone they are sorted into a grid by their headings; on a tablet they appear like on the PC. The gear button switches between the two layouts.
-- **Cues**: every cue list with a large GO, plus a GO for the last used cue list.
+- **Console**: your console pages with buttons, presets, palettes, faders, XY pads, color fields, cue lists, clocks and the speed dial. On a phone they are sorted into a grid by their headings; on a tablet and a PC they appear like in the program. The gear button switches between the two layouts.
+- **Cues**: every cue list with a large GO, plus a GO for the last used cue list. If no cue list has run yet, GO starts the first one on the console.
 - **Show**: play, pause and stop shows, see the time and tap the bar to jump.
+- **Desk**: every light with its channels as faders, like the Simple Desk. Drag a fader (or use the mouse wheel) to set a channel, ✕ or a double-click releases it. **Full** and **Off** set the dimmer, **Release** frees the light, quick colors set red, green and blue in one tap. The palettes are on top: tap one to put it on the lights, tap again to take it off. A search field and the universe buttons find lights quickly.
 - **Master**: Grand Master, BPM with TAP, GO and Back, BLACKOUT, STOP ALL and Release desk.
 
-The gear button also switches the design between Light, Dark and Midnight and opens full screen. In the browser menu, **Add to home screen** puts the remote on the phone like an app. The remote uses the language of the program. Several phones can be connected at the same time; the settings page shows how many.
+The bar at the top always shows BPM (tap it for tap tempo), the Grand Master, BLACKOUT and STOP ALL. On a PC the parts are in a sidebar, and the keyboard works: Space is GO, Shift+Space goes back, T is tap, 1 to 5 switch the parts and F is full screen.
+
+The gear button switches the design between Light, Dark and Midnight, opens full screen and forgets the PIN on this device. In the browser menu, **Add to home screen** puts the remote on the phone like an app. The remote uses the language of the program. Several devices can be connected at the same time; the settings page shows how many. If you change the port, the remote moves to the new port once you stop typing; if the port is busy, the program tries again by itself.
 
 ## How the output is mixed
 

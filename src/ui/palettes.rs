@@ -36,12 +36,12 @@ pub fn capture(app: &App, kind: PaletteKind) -> Vec<SceneValue> {
     out
 }
 
-fn applied(app: &App, id: u32) -> bool {
+pub fn applied(app: &App, id: u32) -> bool {
     let addrs = super::console::palette_addrs(app, id);
     !addrs.is_empty() && addrs.iter().all(|((u, a), v)| app.engine.with(|s| s.programmer(*u, *a)) == Some(*v))
 }
 
-fn apply(app: &mut App, id: u32, on: bool) {
+pub fn apply(app: &mut App, id: u32, on: bool) {
     for ((u, a), v) in super::console::palette_addrs(app, id) {
         app.engine.with(|s| s.set_programmer(u, a, if on { Some(v) } else { None }));
     }

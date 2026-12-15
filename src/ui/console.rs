@@ -299,6 +299,27 @@ fn apply_xy_spread(app: &App, fixtures: &[u32], x: f32, y: f32, spread: f32) {
     }
 }
 
+pub fn global_go(app: &mut App, delta: i32) {
+    let has = app.engine.with(|s| {
+        s.last_cue.is_some()
+            || s.running()
+                .iter()
+                .any(|r| !r.releasing && matches!(app.project.function(r.fid).map(|f| &f.body), Some(FunctionBody::Chaser { .. })))
+    });
+    if !has && delta > 0 {
+        let first = app.project.console.pages.iter().flat_map(|p| p.widgets.iter()).find_map(|w| match w.kind {
+            WidgetKind::CueList { chaser: Some(c) } => Some(c),
+            _ => None,
+        });
+        if let Some(c) = first {
+            start_function(app, c);
+            app.engine.with(|s| s.step(c, 1));
+            return;
+        }
+    }
+    app.engine.with(|s| s.cue_go(delta));
+}
+
 pub fn web_xy(app: &mut App, id: u32, x: f32, y: f32) {
     let Some(w) = find(app, id) else { return };
     let WidgetKind::XyPad { fixtures, spread, .. } = &w.kind else { return };

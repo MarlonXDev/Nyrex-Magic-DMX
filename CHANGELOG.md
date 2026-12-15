@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1] - 2026-12-15
+- Fix: Typing a PIN or changing the port no longer breaks the web remote; the PIN applies without a restart, a port change waits until typing stops, and a busy port is tried again automatically
+- New: Login screen for the web remote with PIN boxes, keypad and keyboard input, "Remember this device" and a short lock after 5 wrong tries
+- New: Desk in the web remote: faders for every channel of every light, Full, Off and Release per light, quick colors, palettes, search and universe filter
+- New: PC layout for the web remote with a sidebar, a status bar with BPM, Grand Master, BLACKOUT and STOP ALL, and keyboard shortcuts (Space GO, Shift+Space back, T tap, 1 to 5 views, F full screen)
+- New: App icon and home screen support for the web remote
+- Changed: GO starts the first cue list on the console when none has run yet
+
 ## [0.7.0] - 2026-12-15
 - New: Audio track in the show: load a song or DJ set (MP3, WAV, FLAC, OGG, M4A), see its waveform under the tracks, move it with snapping, set volume and mute; the show stays in time with the song and jumps with it
 - New: Chaser steps can wait for GO, so a chaser works as a cue list; the cue list widget has a large GO button, Back, Stop, a progress bar and shows the next cue

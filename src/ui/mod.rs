@@ -9,6 +9,8 @@ mod io_tab;
 mod monitor;
 mod palettes;
 mod remote;
+#[cfg(test)]
+pub use remote::effective_pin as remote_pin;
 mod render3d;
 mod settings_tab;
 mod show_tab;
@@ -584,8 +586,8 @@ impl App {
                 self.project.bpm = b;
             }
             GlobalAction::StopLast => self.engine.with(|s| s.stop_last()),
-            GlobalAction::CueGo => self.engine.with(|s| s.cue_go(1)),
-            GlobalAction::CueBack => self.engine.with(|s| s.cue_go(-1)),
+            GlobalAction::CueGo => console::global_go(self, 1),
+            GlobalAction::CueBack => console::global_go(self, -1),
             GlobalAction::ReleaseDesk => {
                 console::release_all_presets(self);
                 self.engine.with(|s| s.clear_programmer(None));

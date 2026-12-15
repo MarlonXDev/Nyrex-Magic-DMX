@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1] - 2026-12-15
+- Fix: PIN eintippen oder Port ändern macht die Web-Fernbedienung nicht mehr kaputt; die PIN gilt ohne Neustart, ein Portwechsel wartet, bis du fertig getippt hast, und ein belegter Port wird automatisch erneut versucht
+- Neu: Login für die Web-Fernbedienung mit PIN-Kästchen, Ziffernfeld und Tastatureingabe, "Dieses Gerät merken" und einer kurzen Sperre nach 5 falschen Versuchen
+- Neu: Desk in der Web-Fernbedienung: Fader für jeden Kanal jeder Lampe, Voll, Aus und Freigeben pro Lampe, Schnellfarben, Paletten, Suche und Universums-Filter
+- Neu: PC-Layout für die Web-Fernbedienung mit Seitenleiste, einer Statusleiste mit BPM, Grand Master, BLACKOUT und ALLES STOPP und Tastenkürzeln (Leertaste GO, Shift+Leertaste zurück, T Tap, 1 bis 5 Ansichten, F Vollbild)
+- Neu: App-Symbol und Startbildschirm-Unterstützung für die Web-Fernbedienung
+- Änderung: GO startet die erste Cue-Liste der Konsole, wenn noch keine gelaufen ist
+
 ## [0.7.0] - 2026-12-15
 - Neu: Audio-Spur in der Show: Song oder DJ-Set laden (MP3, WAV, FLAC, OGG, M4A), Wellenform unter den Spuren, mit Einrasten verschieben, Lautstärke und Stumm; die Show bleibt im Takt mit dem Song und springt mit
 - Neu: Chaser-Schritte können auf GO warten, so wird ein Chaser zur Cue-Liste; die Cue-Liste hat einen großen GO-Knopf, Zurück, Stopp, einen Fortschrittsbalken und zeigt den nächsten Cue

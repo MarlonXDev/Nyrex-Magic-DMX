@@ -482,20 +482,23 @@ In der Ansicht drehst du die Kamera mit der linken Maustaste, verschiebst sie mi
 
 ## Web-Fernbedienung
 
-Steuere das Programm von Handy oder Tablet im selben Netzwerk, im Browser, ohne etwas zu installieren.
+Steuere das Programm von Handy, Tablet oder einem anderen PC im selben Netzwerk, im Browser, ohne etwas zu installieren.
 
-1. Einstellungen > Web-Fernbedienung öffnen und **Handys und Tablets dürfen dieses Programm steuern** anhaken. Eine PIN setzen; ohne PIN kann jeder im Netzwerk dein Licht steuern.
+1. Einstellungen > Web-Fernbedienung öffnen und **Handys und Tablets dürfen dieses Programm steuern** anhaken. Eine PIN mit 4 bis 8 Ziffern setzen; ohne PIN kann jeder im Netzwerk dein Licht steuern. Die PIN gilt, sobald sie 4 Ziffern hat, ohne dass etwas neu gestartet wird.
 2. Den QR-Code mit dem Handy scannen oder die dort gezeigte Adresse (zum Beispiel http://192.168.0.10:8787) im Browser eintippen. Fragt Windows nach der Firewall, den Zugriff für private Netzwerke erlauben.
-3. Einmal die PIN eingeben; das Handy merkt sie sich.
+3. Die PIN im Login eingeben, mit dem Ziffernfeld oder der Tastatur. Mit **Dieses Gerät merken** behält das Gerät die PIN. Nach 5 falschen Versuchen wartet der Login 30 Sekunden.
 
-Die Fernbedienung hat vier Teile:
+Die Fernbedienung hat fünf Teile:
 
-- **Konsole**: deine Konsolenseiten mit Knöpfen, Presets, Paletten, Fadern, XY-Pads, Farbfeldern, Cue-Listen, Uhren und dem Tempo-Rad. Auf dem Handy werden sie nach ihren Überschriften in ein Raster sortiert, auf dem Tablet erscheinen sie wie am PC. Das Zahnrad schaltet zwischen den beiden Layouts um.
-- **Cues**: jede Cue-Liste mit großem GO, dazu ein GO für die zuletzt benutzte Cue-Liste.
+- **Konsole**: deine Konsolenseiten mit Knöpfen, Presets, Paletten, Fadern, XY-Pads, Farbfeldern, Cue-Listen, Uhren und dem Tempo-Rad. Auf dem Handy werden sie nach ihren Überschriften in ein Raster sortiert, auf Tablet und PC erscheinen sie wie im Programm. Das Zahnrad schaltet zwischen den beiden Layouts um.
+- **Cues**: jede Cue-Liste mit großem GO, dazu ein GO für die zuletzt benutzte Cue-Liste. Lief noch keine Cue-Liste, startet GO die erste in der Konsole.
 - **Show**: Shows abspielen, pausieren und stoppen, die Zeit sehen und auf den Balken tippen, um zu springen.
+- **Desk**: jede Lampe mit ihren Kanälen als Fader, wie im Simple Desk. Fader ziehen (oder Mausrad) setzt einen Kanal, ✕ oder Doppelklick gibt ihn frei. **Voll** und **Aus** stellen den Dimmer, **Freigeben** gibt die Lampe frei, die Schnellfarben setzen Rot, Grün und Blau mit einem Tipp. Oben liegen die Paletten: antippen legt sie auf die Lampen, nochmal antippen nimmt sie weg. Suchfeld und Universums-Knöpfe finden Lampen schnell.
 - **Master**: Grand Master, BPM mit TAP, GO und Zurück, BLACKOUT, ALLES STOPP und Desk freigeben.
 
-Über das Zahnrad schaltest du außerdem das Design zwischen Hell, Dunkel und Midnight um und öffnest den Vollbildmodus. Im Browser-Menü legt **Zum Startbildschirm hinzufügen** die Fernbedienung wie eine App aufs Handy. Die Fernbedienung nutzt die Sprache des Programms. Mehrere Handys können gleichzeitig verbunden sein; die Einstellungsseite zeigt, wie viele.
+Die Leiste oben zeigt immer BPM (antippen für Tap-Tempo), Grand Master, BLACKOUT und ALLES STOPP. Am PC liegen die Teile in einer Seitenleiste, und die Tastatur geht: Leertaste ist GO, Shift+Leertaste geht zurück, T ist Tap, 1 bis 5 wechseln die Teile und F ist Vollbild.
+
+Über das Zahnrad schaltest du das Design zwischen Hell, Dunkel und Midnight um, öffnest den Vollbildmodus und vergisst die PIN auf diesem Gerät. Im Browser-Menü legt **Zum Startbildschirm hinzufügen** die Fernbedienung wie eine App aufs Handy. Die Fernbedienung nutzt die Sprache des Programms. Mehrere Geräte können gleichzeitig verbunden sein; die Einstellungsseite zeigt, wie viele. Änderst du den Port, zieht die Fernbedienung auf den neuen Port um, sobald du fertig getippt hast; ist der Port belegt, versucht es das Programm von selbst erneut.
 
 ## Wie die Ausgabe gemischt wird
 

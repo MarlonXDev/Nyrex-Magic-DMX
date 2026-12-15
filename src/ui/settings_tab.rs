@@ -695,7 +695,7 @@ fn remote_page(app: &mut App, ui: &mut egui::Ui) {
         ui.end_row();
         ui.label(t("web.pin"));
         ui.horizontal(|ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut app.settings.web_pin).desired_width(110.0).char_limit(8).hint_text("1234"));
+            let r = ui.add(egui::TextEdit::singleline(&mut app.settings.web_pin).desired_width(110.0).char_limit(8).password(false));
             if r.changed() {
                 app.settings.web_pin.retain(|c| c.is_ascii_digit());
             }
@@ -711,8 +711,18 @@ fn remote_page(app: &mut App, ui: &mut egui::Ui) {
         theme::note(ui, &t("web.off"));
         return;
     }
+    let typed = app.settings.web_pin.trim().chars().count();
+    if (1..4).contains(&typed) {
+        ui.label(RichText::new(t("web.pin_short")).size(12.0).color(theme::YELLOW));
+        ui.add_space(6.0);
+    }
     if let Some(e) = &app.remote.error {
         ui.label(RichText::new(tf("web.error", &[("e", e.clone()), ("p", app.settings.web_port.to_string())])).color(theme::RED));
+        ui.label(RichText::new(t("web.retrying")).size(12.0).color(theme::DIM()));
+        return;
+    }
+    if app.remote.server.is_none() {
+        ui.label(RichText::new(t("web.starting")).color(theme::DIM()));
         return;
     }
     let Some(srv) = app.remote.server.as_ref() else { return };
@@ -768,7 +778,7 @@ fn remote_page(app: &mut App, ui: &mut egui::Ui) {
             }
             ui.add_space(10.0);
             ui.label(RichText::new(t("web.steps")).size(12.0).color(theme::TEXT()));
-            if app.settings.web_pin.trim().is_empty() {
+            if app.remote.pin_active.is_empty() {
                 ui.add_space(6.0);
                 ui.label(RichText::new(t("web.no_pin_warning")).size(12.0).color(theme::YELLOW));
             }
