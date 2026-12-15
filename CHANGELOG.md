@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.1] - 2026-12-15
+- New: Protected stage files (.nmdxstage): a model is saved as encrypted shape and colors only, optionally with a password, so the stage can be shared without the FBX
+- New: Test light and Center buttons for the selected light on the Stage tab
+- New: Move the selected light with the arrow keys and Page Up / Page Down
+- New: Light names in the 3D view, X/Y/Z arrows on the selected light and a direction cross in the corner
+- New: Remember the camera view in the show
+- Changed: The Stage panel is sorted into three steps with short explanations, the light list shows the current color of every light
+- Changed: The first view shows the whole model and all lights
+- Changed: A note appears when a model looks a hundred times too big or too small
+
 ## [0.5.0] - 2026-12-15
 - New: Stage tab with a live 3D view of all lights: moving heads follow pan and tilt, colors, brightness, beams and light pools follow the output
 - New: Load a 3D model of the venue or a VRChat world as FBX, glTF/GLB or OBJ; the lights light it up

@@ -2,11 +2,19 @@ use glam::{EulerRot, Mat4, Vec3};
 use std::collections::HashMap;
 use std::path::Path;
 
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct StageInfo {
+    pub name: String,
+    pub author: String,
+    pub locked: bool,
+}
+
 #[derive(Default, Clone)]
 pub struct MeshData {
     pub positions: Vec<[f32; 3]>,
     pub colors: Vec<[u8; 4]>,
     pub indices: Vec<u32>,
+    pub protected: Option<StageInfo>,
 }
 
 impl MeshData {
@@ -49,9 +57,15 @@ impl MeshData {
 
 pub const MAX_TRIANGLES: usize = 12_000_000;
 
+#[cfg(test)]
 pub fn load(path: &Path) -> Result<MeshData, String> {
+    load_with(path, None)
+}
+
+pub fn load_with(path: &Path, password: Option<&str>) -> Result<MeshData, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let mesh = match ext.as_str() {
+        STAGE_EXT => load_stage(&std::fs::read(path).map_err(|e| e.to_string())?, password)?,
         "fbx" => load_fbx(&std::fs::read(path).map_err(|e| e.to_string())?)?,
         "glb" | "gltf" => load_gltf(path)?,
         "obj" => load_obj(path)?,
@@ -455,6 +469,218 @@ fn load_fbx(data: &[u8]) -> Result<MeshData, String> {
     Ok(out)
 }
 
+pub const STAGE_EXT: &str = "nmdxstage";
+pub const NEED_PASSWORD: &str = "NEED_PASSWORD";
+pub const WRONG_PASSWORD: &str = "WRONG_PASSWORD";
+const MAGIC: &[u8; 9] = b"NMDXSTAGE";
+
+fn qr(s: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) {
+    s[a] = s[a].wrapping_add(s[b]);
+    s[d] = (s[d] ^ s[a]).rotate_left(16);
+    s[c] = s[c].wrapping_add(s[d]);
+    s[b] = (s[b] ^ s[c]).rotate_left(12);
+    s[a] = s[a].wrapping_add(s[b]);
+    s[d] = (s[d] ^ s[a]).rotate_left(8);
+    s[c] = s[c].wrapping_add(s[d]);
+    s[b] = (s[b] ^ s[c]).rotate_left(7);
+}
+
+fn chacha20(key: &[u8; 32], nonce: &[u8; 12], data: &mut [u8]) {
+    let k: Vec<u32> = key.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    let n: Vec<u32> = nonce.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    for (counter, chunk) in data.chunks_mut(64).enumerate() {
+        let init: [u32; 16] = [
+            0x6170_7865,
+            0x3320_646e,
+            0x7962_2d32,
+            0x6b20_6574,
+            k[0],
+            k[1],
+            k[2],
+            k[3],
+            k[4],
+            k[5],
+            k[6],
+            k[7],
+            (counter as u32).wrapping_add(1),
+            n[0],
+            n[1],
+            n[2],
+        ];
+        let mut st = init;
+        for _ in 0..10 {
+            qr(&mut st, 0, 4, 8, 12);
+            qr(&mut st, 1, 5, 9, 13);
+            qr(&mut st, 2, 6, 10, 14);
+            qr(&mut st, 3, 7, 11, 15);
+            qr(&mut st, 0, 5, 10, 15);
+            qr(&mut st, 1, 6, 11, 12);
+            qr(&mut st, 2, 7, 8, 13);
+            qr(&mut st, 3, 4, 9, 14);
+        }
+        let mut ks = [0u8; 64];
+        for i in 0..16 {
+            ks[i * 4..i * 4 + 4].copy_from_slice(&st[i].wrapping_add(init[i]).to_le_bytes());
+        }
+        for (b, k) in chunk.iter_mut().zip(ks.iter()) {
+            *b ^= k;
+        }
+    }
+}
+
+fn stage_key(salt: &[u8; 16], password: Option<&str>) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    match password {
+        Some(pw) => {
+            let mut k: [u8; 32] = Sha256::new().chain_update(salt).chain_update(pw.as_bytes()).finalize().into();
+            for _ in 0..60_000 {
+                k = Sha256::new().chain_update(k).chain_update(salt).chain_update(pw.as_bytes()).finalize().into();
+            }
+            k
+        }
+        None => Sha256::new().chain_update(b"nyrex-magic-dmx stage v1").chain_update(salt).finalize().into(),
+    }
+}
+
+fn random_bytes<const N: usize>() -> [u8; N] {
+    use sha2::{Digest, Sha256};
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let local = 0u8;
+    let h: [u8; 32] = Sha256::new()
+        .chain_update(t.to_le_bytes())
+        .chain_update(std::process::id().to_le_bytes())
+        .chain_update((&local as *const u8 as usize).to_le_bytes())
+        .finalize()
+        .into();
+    let mut out = [0u8; N];
+    for (i, b) in out.iter_mut().enumerate() {
+        *b = h[i % 32] ^ (i as u8).wrapping_mul(151);
+    }
+    out
+}
+
+fn json_escape(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
+}
+
+pub fn save_stage(path: &Path, mesh: &MeshData, name: &str, author: &str, password: Option<&str>) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    if mesh.protected.is_some() {
+        return Err("a protected stage cannot be saved again".into());
+    }
+    let (lo, hi) = mesh.bounds().ok_or("the model is empty")?;
+    let ext = (hi - lo).max(Vec3::splat(1e-6));
+    let mut body = Vec::with_capacity(mesh.positions.len() * 10 + mesh.indices.len() * 4 + 256);
+    let meta = format!("{{\"name\":{},\"author\":{}}}", json_escape(name), json_escape(author));
+    body.extend_from_slice(&(meta.len() as u32).to_le_bytes());
+    body.extend_from_slice(meta.as_bytes());
+    body.extend_from_slice(&(mesh.positions.len() as u32).to_le_bytes());
+    body.extend_from_slice(&(mesh.indices.len() as u32).to_le_bytes());
+    for v in lo.to_array().iter().chain(hi.to_array().iter()) {
+        body.extend_from_slice(&v.to_le_bytes());
+    }
+    for p in &mesh.positions {
+        for k in 0..3 {
+            let q = (((p[k] - lo[k]) / ext[k]).clamp(0.0, 1.0) * 65535.0).round() as u16;
+            body.extend_from_slice(&q.to_le_bytes());
+        }
+    }
+    for c in &mesh.colors {
+        body.extend_from_slice(c);
+    }
+    let mut prev = 0u32;
+    for i in &mesh.indices {
+        body.extend_from_slice(&i.wrapping_sub(prev).to_le_bytes());
+        prev = *i;
+    }
+    let packed = miniz_oxide::deflate::compress_to_vec_zlib(&body, 6);
+    let mut plain: Vec<u8> = Sha256::digest(&packed).to_vec();
+    plain.extend_from_slice(&packed);
+    let salt: [u8; 16] = random_bytes();
+    let nonce: [u8; 12] = random_bytes::<28>()[16..28].try_into().unwrap();
+    let key = stage_key(&salt, password);
+    chacha20(&key, &nonce, &mut plain);
+    let mut out = MAGIC.to_vec();
+    out.push(1);
+    out.push(password.is_some() as u8);
+    out.extend_from_slice(&salt);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&plain);
+    std::fs::write(path, out).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+pub fn stage_needs_password(path: &Path) -> bool {
+    std::fs::read(path).ok().map(|d| d.len() > 10 && d.starts_with(MAGIC) && d[10] & 1 == 1).unwrap_or(false)
+}
+
+fn load_stage(data: &[u8], password: Option<&str>) -> Result<MeshData, String> {
+    use sha2::{Digest, Sha256};
+    if data.len() < 9 + 2 + 16 + 12 + 32 || !data.starts_with(MAGIC) {
+        return Err("this is not a stage file".into());
+    }
+    if data[9] != 1 {
+        return Err("this stage file was made by a newer version; update the program".into());
+    }
+    let locked = data[10] & 1 == 1;
+    if locked && password.is_none() {
+        return Err(NEED_PASSWORD.into());
+    }
+    let salt: [u8; 16] = data[11..27].try_into().unwrap();
+    let nonce: [u8; 12] = data[27..39].try_into().unwrap();
+    let key = stage_key(&salt, if locked { password } else { None });
+    let mut plain = data[39..].to_vec();
+    chacha20(&key, &nonce, &mut plain);
+    let (hash, packed) = plain.split_at(32);
+    if Sha256::digest(packed).as_slice() != hash {
+        return Err(if locked { WRONG_PASSWORD.into() } else { "the stage file is damaged".into() });
+    }
+    let body = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, 1_500_000_000)
+        .map_err(|_| "the stage file is damaged".to_string())?;
+    let mut r = Reader { d: &body, pos: 0, wide: false };
+    let ml = r.u32()? as usize;
+    let meta: serde_json::Value = serde_json::from_slice(r.take(ml)?).map_err(|_| "the stage file is damaged".to_string())?;
+    let nv = r.u32()? as usize;
+    let ni = r.u32()? as usize;
+    if nv > 60_000_000 || ni > MAX_TRIANGLES * 3 + 3 {
+        return Err("the stage file is damaged".into());
+    }
+    let mut f = [0f32; 6];
+    for v in f.iter_mut() {
+        *v = f32::from_le_bytes(r.take(4)?.try_into().unwrap());
+    }
+    let lo = Vec3::new(f[0], f[1], f[2]);
+    let ext = Vec3::new(f[3], f[4], f[5]) - lo;
+    let mut mesh = MeshData::default();
+    let pos = r.take(nv * 6)?;
+    mesh.positions = pos
+        .chunks_exact(6)
+        .map(|c| {
+            let q = |i: usize| u16::from_le_bytes([c[i * 2], c[i * 2 + 1]]) as f32 / 65535.0;
+            [lo.x + q(0) * ext.x, lo.y + q(1) * ext.y, lo.z + q(2) * ext.z]
+        })
+        .collect();
+    mesh.colors = r.take(nv * 4)?.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+    let mut prev = 0u32;
+    mesh.indices = r
+        .take(ni * 4)?
+        .chunks_exact(4)
+        .map(|c| {
+            prev = prev.wrapping_add(u32::from_le_bytes(c.try_into().unwrap()));
+            prev
+        })
+        .collect();
+    if mesh.indices.iter().any(|i| *i as usize >= nv) {
+        return Err("the stage file is damaged".into());
+    }
+    mesh.protected = Some(StageInfo {
+        name: meta.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        author: meta.get("author").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        locked,
+    });
+    Ok(mesh)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -554,6 +780,40 @@ mod tests {
     }
 
     #[test]
+    fn stage_file_roundtrip() {
+        let dir = std::env::temp_dir().join("nmdx_stage_test");
+        let _ = std::fs::create_dir_all(&dir);
+        let mut m = MeshData::default();
+        m.push_tri_mesh(&[Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0), Vec3::new(0.0, 4.0, -3.0)], &[0, 1, 2], Mat4::IDENTITY, [10, 20, 30, 255]);
+        let open = dir.join("a.nmdxstage");
+        save_stage(&open, &m, "Club", "NyrexFur", None).unwrap();
+        let raw = std::fs::read(&open).unwrap();
+        assert!(!raw.windows(4).any(|w| w == b"Club"));
+        let l = load(&open).unwrap();
+        assert_eq!(l.triangles(), 1);
+        assert!((l.positions[1][0] - 10.0).abs() < 0.01 && (l.positions[2][2] + 3.0).abs() < 0.01);
+        assert_eq!(l.colors[0], [10, 20, 30, 255]);
+        assert_eq!(l.protected.as_ref().unwrap().name, "Club");
+        assert!(save_stage(&dir.join("b.nmdxstage"), &l, "x", "y", None).is_err());
+        let locked = dir.join("c.nmdxstage");
+        save_stage(&locked, &m, "Secret", "", Some("geheim")).unwrap();
+        assert!(stage_needs_password(&locked));
+        assert_eq!(load(&locked).err().as_deref(), Some(NEED_PASSWORD));
+        assert_eq!(load_with(&locked, Some("falsch")).err().as_deref(), Some(WRONG_PASSWORD));
+        assert!(load_with(&locked, Some("geheim")).unwrap().protected.unwrap().locked);
+    }
+
+    #[test]
+    fn chacha_matches_rfc() {
+        let key: [u8; 32] = core::array::from_fn(|i| i as u8);
+        let nonce = [0, 0, 0, 0, 0, 0, 0, 0x4a, 0, 0, 0, 0];
+        let mut data =
+            b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.".to_vec();
+        chacha20(&key, &nonce, &mut data);
+        assert_eq!(&data[..8], &[0x6e, 0x2e, 0x35, 0x9a, 0x25, 0x68, 0xf9, 0x80]);
+    }
+
+    #[test]
     fn loads_obj() {
         let dir = std::env::temp_dir().join("nmdx_obj_test");
         let _ = std::fs::create_dir_all(&dir);
@@ -581,5 +841,15 @@ mod real_files {
                 Err(e) => println!("{}: ERROR {e}", p.display()),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod make_sample {
+    #[test]
+    #[ignore]
+    fn write_locked_sample() {
+        let m = super::load(std::path::Path::new("/tmp/fbx/spider.fbx")).unwrap();
+        super::save_stage(std::path::Path::new("/tmp/fbx/spider_locked.nmdxstage"), &m, "Spider Club", "NyrexFur", Some("test")).unwrap();
     }
 }

@@ -152,6 +152,8 @@ pub struct Settings {
     pub seen_preset_help: bool,
     pub theme: ThemeMode,
     pub desk_percent: bool,
+    #[serde(default)]
+    pub stage_passwords: std::collections::HashMap<String, String>,
 }
 
 impl Default for Settings {
@@ -181,6 +183,7 @@ impl Default for Settings {
             seen_preset_help: false,
             theme: ThemeMode::Dark,
             desk_percent: false,
+            stage_passwords: Default::default(),
         }
     }
 }

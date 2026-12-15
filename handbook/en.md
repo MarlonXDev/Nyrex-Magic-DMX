@@ -401,26 +401,44 @@ The [Stage](tab:stage) tab shows your lights in 3D, like the visualizers of big 
 
 ![The stage with moving heads, washes and pars](img:stage)
 
+The panel on the right works in three steps: **1 Stage model**, **2 Lights**, **3 View**. You can skip the first one and place the lights on the empty floor. The small cross at the bottom right of the view shows the directions: **X** (red) is left and right, **Y** (green) is the height, **Z** (blue) is front and back.
+
 ### Loading a 3D model
 
 Press **Load model…** and pick a file:
+
+- A **protected stage** (`.nmdxstage`), see [Sharing the stage without the FBX](#Sharing the stage without the FBX).
 
 - **FBX** (binary, version 7 or newer). A VRChat world can be exported from Unity with the FBX Exporter package: select the world objects, right-click, **Export To FBX**.
 - **glTF / GLB**, for example from Blender or from Unity with UniGLTF.
 - **OBJ** with its MTL file for the colors.
 
-The model is read in the background, so the program keeps running while a big world loads. Colors come from the materials; textures are shown as their average color. **Scale** sets the size: if the model shows up a hundred times too big, it was made in centimeters, press **×0.01**. **Turn**, **Shift** and **Room light** place the model and set how bright it is without your lights. **Remove** takes it out again. The model is not copied into the show; keep the file where it is.
+The model is read in the background, so the program keeps running while a big world loads. Colors come from the materials; textures are shown as their average color. **Scale** sets the size: if the model shows up a hundred times too big, it was made in centimeters, press **×0.01**. **Turn**, **Shift** and **Room light** place the model and set how bright it is without your lights. **Remove** takes it out again. A yellow note appears when the size looks wrong. The model is not copied into the show; keep the file where it is.
+
+### Sharing the stage without the FBX
+
+You do not have to give your FBX to anyone. With an FBX, glTF or OBJ loaded, **Make a protected stage…** turns it into a stage file of its own (`.nmdxstage`):
+
+- It holds only the shape and the colors, merged into one piece, without objects, materials, textures or UVs. It cannot be opened in Blender or Unity and cannot be turned back into an FBX.
+- It is encrypted. With **Only open with a password**, nobody can open it without the password, not even in Nyrex Magic DMX. Without a password, every copy of Nyrex Magic DMX can show it, but nothing else can read it.
+- **Name** and **Made by** are shown to everyone who opens it.
+
+After saving, the show uses the protected stage instead of your FBX. Give your team the show and the `.nmdxstage` file; the FBX stays with you. A protected stage cannot be saved again or exported. When a stage needs a password, the panel asks for it; **Remember on this PC** saves it so it is not asked again. A lost password cannot be recovered, so keep the FBX.
+
+Keep in mind: whatever a program shows on screen can, with enough effort and special tools, be captured from the graphics card. The protection stops simple copying and editing, not a determined expert.
 
 ### Placing the lights
 
-Every fixture of the show appears in the 3D view. Moving heads hang in a row on a truss, the other lights in front of it, until you place them yourself. Click a light in the list or in the view to change it:
+Every fixture of the show appears in the 3D view and in the list, sorted into moving heads and other lights. The dot in front of a name shows its current color, **auto** means it still has its automatic place: moving heads hang in a row on a truss, the other lights in front of it. Click a light in the list or in the view to change it; it is marked orange and shows its X, Y and Z arrows:
 
 - **Position** in meters and **Rotation** in degrees. In the view, **Shift+drag** moves the selected light over the floor and **Alt+drag** changes its height.
 - **Hanging** turns the light upside down, as on a truss.
 - **Beam angle** is the opening of the light cone. **Pan range** and **Tilt range** must match the fixture (often 540° and 270°), so the heads point the same way as the real ones.
+- **Test light** switches the light on in white, so you can see where it points; click again to give it back to the show. **Center** turns a moving head to the middle of pan and tilt; compare it with the real head to check the direction and the ranges.
+- With the light selected and the mouse over the view, the **arrow keys** move it by 10 cm, **Page Up / Page Down** change its height, with Shift by 50 cm.
 - **Back to automatic** gives the light its automatic place again, **Arrange automatically** does that for all lights.
 
-In the view, drag with the left mouse button to turn the camera, with the right one to move it, and zoom with the mouse wheel. **Front**, **Top**, **Side** and **Angle** jump to fixed views, a double-click on a light centers it. **Beams**, **Floor and grid** and **Haze** set what is shown and how strongly the beams show in the air.
+In the view, drag with the left mouse button to turn the camera, with the right one to move it, and zoom with the mouse wheel. **Front**, **Top**, **Side** and **Angle** jump to fixed views, a double-click on a light centers it. **Beams**, **Floor and grid**, **Light names** and **Haze** set what is shown and how strongly the beams show in the air. **Remember this view** saves the camera in the show, so the stage always opens like that; **Back to remembered view** returns to it.
 
 ### Stage window on a second screen
 

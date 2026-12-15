@@ -402,26 +402,44 @@ Der Tab [Bühne](tab:stage) zeigt deine Lampen in 3D, wie die Visualizer großer
 
 ![Die Bühne mit Moving Heads, Washes und Pars](img:stage)
 
+Das Panel rechts arbeitet in drei Schritten: **1 Bühnenmodell**, **2 Lampen**, **3 Ansicht**. Den ersten kannst du überspringen und die Lampen auf den leeren Boden stellen. Das kleine Kreuz unten rechts in der Ansicht zeigt die Richtungen: **X** (rot) ist links und rechts, **Y** (grün) die Höhe, **Z** (blau) vorne und hinten.
+
 ### Ein 3D-Modell laden
 
 Drück **Modell laden…** und wähl eine Datei:
+
+- Eine **geschützte Bühne** (`.nmdxstage`), siehe [Die Bühne ohne FBX weitergeben](#Die Bühne ohne FBX weitergeben).
 
 - **FBX** (binär, Version 7 oder neuer). Eine VRChat-Welt lässt sich aus Unity mit dem Paket FBX Exporter exportieren: die Weltobjekte auswählen, Rechtsklick, **Export To FBX**.
 - **glTF / GLB**, zum Beispiel aus Blender oder aus Unity mit UniGLTF.
 - **OBJ** mit seiner MTL-Datei für die Farben.
 
-Das Modell wird im Hintergrund eingelesen, das Programm läuft also weiter, während eine große Welt lädt. Die Farben kommen aus den Materialien; Texturen werden als ihre Durchschnittsfarbe gezeigt. **Größe** stellt die Größe ein: Ist das Modell hundertmal zu groß, wurde es in Zentimetern gebaut, drück **×0.01**. **Drehen**, **Verschieben** und **Raumlicht** platzieren das Modell und stellen ein, wie hell es ohne deine Lampen ist. **Entfernen** nimmt es wieder raus. Das Modell wird nicht in die Show kopiert; lass die Datei, wo sie ist.
+Das Modell wird im Hintergrund eingelesen, das Programm läuft also weiter, während eine große Welt lädt. Die Farben kommen aus den Materialien; Texturen werden als ihre Durchschnittsfarbe gezeigt. **Größe** stellt die Größe ein: Ist das Modell hundertmal zu groß, wurde es in Zentimetern gebaut, drück **×0.01**. **Drehen**, **Verschieben** und **Raumlicht** platzieren das Modell und stellen ein, wie hell es ohne deine Lampen ist. **Entfernen** nimmt es wieder raus. Wirkt die Größe falsch, erscheint ein gelber Hinweis. Das Modell wird nicht in die Show kopiert; lass die Datei, wo sie ist.
+
+### Die Bühne ohne FBX weitergeben
+
+Du musst deine FBX niemandem geben. Ist eine FBX, glTF oder OBJ geladen, macht **Geschützte Bühne erstellen…** daraus eine eigene Bühnen-Datei (`.nmdxstage`):
+
+- Sie enthält nur Form und Farben, zu einem Stück verschmolzen, ohne Objekte, Materialien, Texturen oder UVs. Sie lässt sich nicht in Blender oder Unity öffnen und nicht zurück in FBX wandeln.
+- Sie ist verschlüsselt. Mit **Nur mit Passwort öffnen** kann sie ohne das Passwort niemand öffnen, auch nicht in Nyrex Magic DMX. Ohne Passwort kann jedes Nyrex Magic DMX sie zeigen, aber sonst nichts sie lesen.
+- **Name** und **Erstellt von** sieht jeder, der sie öffnet.
+
+Nach dem Speichern nutzt die Show die geschützte Bühne statt deiner FBX. Gib deinem Team die Show und die `.nmdxstage`-Datei; die FBX bleibt bei dir. Eine geschützte Bühne lässt sich nicht nochmal speichern oder exportieren. Braucht eine Bühne ein Passwort, fragt das Panel danach; **Auf diesem PC merken** speichert es, damit nicht nochmal gefragt wird. Ein vergessenes Passwort lässt sich nicht wiederherstellen, behalte also die FBX.
+
+Gut zu wissen: Was ein Programm auf dem Bildschirm zeigt, lässt sich mit viel Aufwand und Spezialwerkzeugen von der Grafikkarte abgreifen. Der Schutz verhindert einfaches Kopieren und Bearbeiten, nicht einen entschlossenen Experten.
 
 ### Die Lampen platzieren
 
-Jedes Fixture der Show erscheint in der 3D-Ansicht. Moving Heads hängen in einer Reihe an einer Traverse, die anderen Lampen davor, bis du sie selbst platzierst. Klick eine Lampe in der Liste oder in der Ansicht an, um sie zu ändern:
+Jedes Fixture der Show erscheint in der 3D-Ansicht und in der Liste, sortiert nach Moving Heads und anderen Lampen. Der Punkt vor dem Namen zeigt die aktuelle Farbe, **auto** heißt, dass sie noch ihren automatischen Platz hat: Moving Heads hängen in einer Reihe an einer Traverse, die anderen Lampen davor. Klick eine Lampe in der Liste oder in der Ansicht an, um sie zu ändern; sie wird orange markiert und zeigt ihre X-, Y- und Z-Pfeile:
 
 - **Position** in Metern und **Drehung** in Grad. In der Ansicht verschiebt **Shift+ziehen** die gewählte Lampe über den Boden und **Alt+ziehen** ändert ihre Höhe.
 - **Hängend** dreht die Lampe auf den Kopf, wie an einer Traverse.
 - **Abstrahlwinkel** ist die Öffnung des Lichtkegels. **Pan-Bereich** und **Tilt-Bereich** müssen zum Fixture passen (oft 540° und 270°), damit die Heads in dieselbe Richtung zeigen wie die echten.
+- **Test-Licht** schaltet die Lampe weiß an, damit du siehst, wohin sie zeigt; nochmal klicken gibt sie an die Show zurück. **Auf Mitte** dreht einen Moving Head auf die Mitte von Pan und Tilt; vergleich ihn mit dem echten Head, um Richtung und Bereiche zu prüfen.
+- Ist die Lampe gewählt und die Maus über der Ansicht, verschieben die **Pfeiltasten** sie um 10 cm, **Bild hoch / Bild runter** ändern ihre Höhe, mit Shift um 50 cm.
 - **Zurück auf automatisch** gibt der Lampe wieder ihren automatischen Platz, **Automatisch anordnen** macht das für alle Lampen.
 
-In der Ansicht drehst du die Kamera mit der linken Maustaste, verschiebst sie mit der rechten und zoomst mit dem Mausrad. **Vorne**, **Oben**, **Seite** und **Schräg** springen zu festen Ansichten, ein Doppelklick auf eine Lampe holt sie in die Mitte. **Strahlen**, **Boden und Raster** und **Nebel** stellen ein, was gezeigt wird und wie stark die Strahlen in der Luft zu sehen sind.
+In der Ansicht drehst du die Kamera mit der linken Maustaste, verschiebst sie mit der rechten und zoomst mit dem Mausrad. **Vorne**, **Oben**, **Seite** und **Schräg** springen zu festen Ansichten, ein Doppelklick auf eine Lampe holt sie in die Mitte. **Strahlen**, **Boden und Raster**, **Lampennamen** und **Nebel** stellen ein, was gezeigt wird und wie stark die Strahlen in der Luft zu sehen sind. **Diese Ansicht merken** speichert die Kamera in der Show, damit die Bühne immer so aufgeht; **Zur gemerkten Ansicht** kehrt dorthin zurück.
 
 ### Bühnenfenster auf einem zweiten Bildschirm
 

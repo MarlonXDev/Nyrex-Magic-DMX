@@ -1155,12 +1155,14 @@ pub struct Stage {
     #[serde(default = "yes_b")]
     pub floor: bool,
     #[serde(default)]
+    pub names: bool,
+    #[serde(default)]
     pub camera: Option<StageCamera>,
 }
 
 impl Default for Stage {
     fn default() -> Self {
-        Self { model: None, fixtures: Vec::new(), haze: haze(), beams: true, floor: true, camera: None }
+        Self { model: None, fixtures: Vec::new(), haze: haze(), beams: true, floor: true, names: false, camera: None }
     }
 }
 

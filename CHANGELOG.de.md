@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.1] - 2026-12-15
+- Neu: Geschützte Bühnen-Dateien (.nmdxstage): ein Modell wird verschlüsselt nur als Form und Farben gespeichert, wahlweise mit Passwort, damit die Bühne ohne FBX weitergegeben werden kann
+- Neu: Knöpfe Test-Licht und Auf Mitte für die gewählte Lampe im Tab Bühne
+- Neu: Die gewählte Lampe mit den Pfeiltasten und Bild hoch / Bild runter verschieben
+- Neu: Lampennamen in der 3D-Ansicht, X/Y/Z-Pfeile an der gewählten Lampe und ein Richtungskreuz in der Ecke
+- Neu: Kameraansicht in der Show merken
+- Änderung: Das Bühnen-Panel ist in drei Schritte mit kurzen Erklärungen gegliedert, die Lampenliste zeigt die aktuelle Farbe jeder Lampe
+- Änderung: Die erste Ansicht zeigt das ganze Modell und alle Lampen
+- Änderung: Ein Hinweis erscheint, wenn ein Modell hundertmal zu groß oder zu klein wirkt
+
 ## [0.5.0] - 2026-12-15
 - Neu: Tab Bühne mit einer Live-3D-Ansicht aller Lampen: Moving Heads folgen Pan und Tilt, Farben, Helligkeit, Strahlen und Lichtkegel folgen der Ausgabe
 - Neu: 3D-Modell der Location oder einer VRChat-Welt als FBX, glTF/GLB oder OBJ laden; die Lampen beleuchten es
