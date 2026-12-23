@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Error, Message, WebSocket};
 
-const POLL: Duration = Duration::from_millis(12);
+const POLL: Duration = Duration::from_millis(4);
+const POLL_IDLE: Duration = Duration::from_millis(15);
 const BEAT: Duration = Duration::from_millis(1000);
 const SILENCE: Duration = Duration::from_secs(9);
 const MAX_CONNS: usize = 40;
@@ -275,6 +276,10 @@ fn page(mut s: TcpStream, path: &str) {
     let _ = s.flush();
 }
 
+fn would_block(e: &Error) -> bool {
+    matches!(e, Error::Io(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut))
+}
+
 fn read_until<S: Read + Write>(ws: &mut WebSocket<S>, end: Instant, stop: &AtomicBool) -> Option<Vec<u8>> {
     loop {
         if stop.load(Ordering::Relaxed) || Instant::now() > end {
@@ -284,7 +289,10 @@ fn read_until<S: Read + Write>(ws: &mut WebSocket<S>, end: Instant, stop: &Atomi
             Ok(Message::Binary(b)) => return Some(b.to_vec()),
             Ok(Message::Close(_)) => return None,
             Ok(_) => {}
-            Err(Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e) if would_block(&e) => {
+                let _ = ws.flush();
+                std::thread::sleep(POLL);
+            }
             Err(_) => return None,
         }
     }
@@ -326,9 +334,10 @@ fn serve(sock: TcpStream, conn: u32, gate: &Mutex<Gate>, conns: &Mutex<HashMap<u
     let _ = sock.set_nodelay(true);
     let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = sock.set_write_timeout(Some(Duration::from_secs(10)));
-    let Ok(raw) = sock.try_clone() else { return };
     let Ok(mut ws) = tungstenite::accept_with_config(sock, Some(limits(64 * 1024))) else { return };
-    let _ = raw.set_read_timeout(Some(POLL));
+    if ws.get_ref().set_nonblocking(true).is_err() {
+        return;
+    }
     let end = Instant::now() + Duration::from_secs(10);
     let Some(h) = read_until(&mut ws, end, stop).and_then(|b| serde_json::from_slice::<Hello>(&b).ok()) else { return };
     let refuse = |ws: &mut WebSocket<TcpStream>, why: &str| {
@@ -407,39 +416,53 @@ fn pump<S: Read + Write>(
     let ping = serde_json::to_vec(&Msg::Ping).unwrap_or_default();
     let mut heard = Instant::now();
     let mut beat = Instant::now();
+    let mut busy = Instant::now();
+    let mut unsent = false;
     loop {
-        let mut wrote = false;
+        let mut leave = None;
         while let Ok(o) = out.try_recv() {
             match o {
                 Out::Data(d) => {
                     queued.fetch_sub(1, Ordering::Relaxed);
-                    if ws.write(Message::binary(seal.seal(&d))).is_err() {
-                        return false;
+                    match ws.write(Message::binary(seal.seal(&d))) {
+                        Err(e) if !would_block(&e) => return false,
+                        _ => unsent = true,
                     }
-                    wrote = true;
+                    busy = Instant::now();
                 }
                 Out::Close => {
-                    let _ = ws.flush();
-                    let _ = ws.close(None);
-                    let _ = ws.flush();
-                    std::thread::sleep(Duration::from_millis(100));
-                    return true;
+                    leave = Some(true);
+                    break;
                 }
             }
         }
         if stop.load(Ordering::Relaxed) {
-            let _ = ws.flush();
+            leave.get_or_insert(false);
+        }
+        if let Some(polite) = leave {
+            if polite {
+                let _ = ws.close(None);
+            }
+            let end = Instant::now() + Duration::from_millis(1500);
+            while matches!(ws.flush(), Err(e) if would_block(&e)) && Instant::now() < end {
+                std::thread::sleep(POLL);
+            }
+            std::thread::sleep(Duration::from_millis(100));
             return true;
         }
         if beat.elapsed() > BEAT {
             beat = Instant::now();
-            if ws.write(Message::binary(seal.seal(&ping))).is_err() {
-                return false;
+            match ws.write(Message::binary(seal.seal(&ping))) {
+                Err(e) if !would_block(&e) => return false,
+                _ => unsent = true,
             }
-            wrote = true;
         }
-        if wrote && ws.flush().is_err() {
-            return false;
+        if unsent {
+            match ws.flush() {
+                Ok(()) => unsent = false,
+                Err(e) if would_block(&e) => {}
+                Err(_) => return false,
+            }
         }
         match ws.read() {
             Ok(Message::Binary(b)) => {
@@ -448,6 +471,7 @@ fn pump<S: Read + Write>(
                 match serde_json::from_slice::<Msg>(&m) {
                     Ok(Msg::Ping) => {}
                     Ok(m) => {
+                        busy = heard;
                         if !on(m) {
                             return true;
                         }
@@ -457,10 +481,11 @@ fn pump<S: Read + Write>(
             }
             Ok(Message::Close(_)) => return false,
             Ok(_) => heard = Instant::now(),
-            Err(Error::Io(e)) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+            Err(e) if would_block(&e) => {
                 if heard.elapsed() > SILENCE {
                     return false;
                 }
+                std::thread::sleep(if unsent || busy.elapsed() < Duration::from_secs(2) { POLL } else { POLL_IDLE });
             }
             Err(_) => return false,
         }
@@ -517,6 +542,15 @@ pub struct Client {
 enum Stream {
     Plain(TcpStream),
     Tls(Box<rustls::StreamOwned<rustls::ClientConnection, TcpStream>>),
+}
+
+impl Stream {
+    fn nonblocking(&self) -> std::io::Result<()> {
+        match self {
+            Stream::Plain(s) => s.set_nonblocking(true),
+            Stream::Tls(s) => s.sock.set_nonblocking(true),
+        }
+    }
 }
 
 impl Read for Stream {
@@ -620,12 +654,11 @@ fn talk(login: &Login, tx: &Sender<ClientEvent>, out: &Receiver<Out>, queued: &A
     let _ = sock.set_nodelay(true);
     let _ = sock.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = sock.set_write_timeout(Some(Duration::from_secs(10)));
-    let raw = sock.try_clone().map_err(|_| Fail::Unreachable)?;
     let stream = if secure { tls(host, sock).ok_or(Fail::Unreachable)? } else { Stream::Plain(sock) };
     let uri = format!("{}://{host}:{port}/session", if secure { "wss" } else { "ws" });
     let (mut ws, _) = tungstenite::client::client_with_config(uri, stream, Some(limits(crate::session::crypto::MAX_PLAIN)))
         .map_err(|_| Fail::Unreachable)?;
-    let _ = raw.set_read_timeout(Some(POLL));
+    ws.get_ref().nonblocking().map_err(|_| Fail::Unreachable)?;
     let hs = Handshake::new(&login.secret);
     ws.send(hello(&hs.message, login.peer, None)).map_err(|_| Fail::Unreachable)?;
     let end = Instant::now() + Duration::from_secs(15);
@@ -752,7 +785,6 @@ mod tests {
             for s in l.incoming().flatten() {
                 let cfg = cfg.clone();
                 std::thread::spawn(move || {
-                    let raw = s.try_clone().unwrap();
                     let mut c = rustls::StreamOwned::new(rustls::ServerConnection::new(cfg).unwrap(), s);
                     let mut head = Vec::new();
                     let mut b = [0u8; 1];
@@ -764,8 +796,23 @@ mod tests {
                     head.extend(b"Cf-Connecting-Ip: 203.0.113.9\r\n\r\n");
                     let mut up = TcpStream::connect(("127.0.0.1", target)).unwrap();
                     up.write_all(&head).unwrap();
-                    raw.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
-                    up.set_read_timeout(Some(Duration::from_millis(5))).unwrap();
+                    c.sock.set_nonblocking(true).unwrap();
+                    up.set_nonblocking(true).unwrap();
+                    fn push(w: &mut impl Write, mut b: &[u8]) -> bool {
+                        while !b.is_empty() {
+                            match w.write(b) {
+                                Ok(n) => b = &b[n..],
+                                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(1)),
+                                Err(_) => return false,
+                            }
+                        }
+                        loop {
+                            match w.flush() {
+                                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(1)),
+                                r => return r.is_ok(),
+                            }
+                        }
+                    }
                     let mut buf = [0u8; 9000];
                     loop {
                         for dir in 0..2 {
@@ -773,12 +820,12 @@ mod tests {
                             match r {
                                 Ok(0) => return,
                                 Ok(n) => {
-                                    let w = if dir == 0 { up.write_all(&buf[..n]) } else { c.write_all(&buf[..n]).and_then(|_| c.flush()) };
-                                    if w.is_err() {
+                                    let ok = if dir == 0 { push(&mut up, &buf[..n]) } else { push(&mut c, &buf[..n]) };
+                                    if !ok {
                                         return;
                                     }
                                 }
-                                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(1)),
                                 Err(_) => return,
                             }
                         }
