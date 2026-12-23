@@ -23,9 +23,11 @@ Blau unterstrichene Wörter sind Links. Sie springen zu einem anderen Kapitel od
 
 Die oberste Zeile enthält die zwei Menüs und die Arbeitsbereiche.
 
-- **File** (Datei) hat Neue Show, Öffnen, die zuletzt geöffneten Shows, Speichern, Speichern unter, den Import von QLC+-Shows, das Bühnenfenster, Einstellungen und Beenden.
+- **File** (Datei) hat Neue Show, Öffnen, die zuletzt geöffneten Shows, Speichern, Speichern unter, Versionen, Änderungsverlauf, den Import aus QLC+ und Unity, das Bühnenfenster, Einstellungen und Beenden.
 - **Help** (Hilfe) öffnet dieses Handbuch und das Fenster Über.
 - Die Tabs **Fixtures**, **Funktionen**, **Virtual Console**, **Simple Desk**, **Ein- / Ausgänge**, **Monitor**, **Show** und **Bühne** sind die Arbeitsbereiche. Fahr mit der Maus über einen Tab, um zu sehen, wofür er ist.
+
+**Sitzung** oben rechts öffnet die gemeinsame Sitzung. Sind Leute verbunden, zeigt der Knopf für jede Person ein farbiges Kästchen mit dem ersten Buchstaben, und kleine Striche über den Tabs zeigen, wo gerade wer arbeitet.
 
 Wenn eine neue Version da ist, erscheint über den Menüs eine lila Leiste. **Jetzt aktualisieren** installiert sie, **Was ist neu** zeigt die Release-Notizen, das X blendet die Leiste bis später aus (ein kleiner oranger Knopf oben rechts holt sie zurück).
 
@@ -40,6 +42,7 @@ Die Leiste unter den Tabs ist immer sichtbar:
 - **AKTIV** zeigt, wie viele Funktionen laufen.
 - **BLACKOUT** setzt alle Dimmer- und Farbkanäle auf null, bis du nochmal drückst. Positionen und andere Kanäle bleiben, Moving Heads springen also nicht.
 - **ALLES STOPP** stoppt jede laufende Funktion.
+- **BLIND** startet den Blind-Modus, siehe das Kapitel Blind-Modus.
 
 ### Statusleiste
 
@@ -56,6 +59,16 @@ Ein kleines **?** neben einer Überschrift erklärt diesen Bereich. Fahr mit der
 - **File > Speichern** (Strg+S) und **Speichern unter** (Strg+Shift+S) schreiben die Show. Hat die Show noch keinen Namen, wird der Dateiname ihr Name.
 - Die letzte Show öffnet sich beim nächsten Start wieder. Das lässt sich unter Einstellungen > Allgemein abschalten.
 - Bevor ein Update installiert wird, bleiben ungespeicherte Änderungen erhalten und werden nach dem Neustart wieder geöffnet.
+
+### Versionen
+
+Das Programm sichert deine Show im Hintergrund, alle 2 Minuten, wenn sich etwas geändert hat, und jedes Mal beim Speichern. **File > Versionen** listet diese Versionen mit Uhrzeit und Größe. Wähl eine aus und drück **Diese Version wiederherstellen**; der jetzige Stand wird vorher selbst als Version gesichert, es geht also nichts verloren. In der Liste stellst du auch den Abstand ein (1, 2, 5 oder 10 Minuten, oder aus) und kannst **Jetzt eine Version sichern**.
+
+Ältere Versionen werden ausgedünnt: Die neuesten 30 bleiben, danach drei Tage lang eine pro Stunde, danach zwei Monate lang eine pro Tag. Wurde das Programm nicht richtig beendet, bietet der nächste Start die letzte automatische Version an.
+
+### Änderungsverlauf und Rückgängig
+
+**Strg+Z** und **Strg+Y** funktionieren in jedem Tab. **File > Änderungsverlauf** listet alle Änderungen seit dem Öffnen der Show, mit Uhrzeit, Person und was geändert wurde. **Zurücknehmen** macht nur diese eine Änderung rückgängig und behält alles, was danach kam; **Wiederherstellen** holt sie zurück.
 
 Das Programm kann nur einmal gleichzeitig laufen, damit nie zwei Kopien unterschiedliche Werte an dieselben Lampen senden. Ein zweiter Start holt das offene Fenster nach vorne; eine per Doppelklick geöffnete `.nmdx`-Datei öffnet sich in diesem Fenster.
 
@@ -476,9 +489,76 @@ Jedes Fixture der Show erscheint in der 3D-Ansicht und in der Liste, sortiert na
 
 In der Ansicht drehst du die Kamera mit der linken Maustaste, verschiebst sie mit der rechten und zoomst mit dem Mausrad. **Vorne**, **Oben**, **Seite** und **Schräg** springen zu festen Ansichten, ein Doppelklick auf eine Lampe holt sie in die Mitte. **Strahlen**, **Boden und Raster**, **Lampennamen** und **Nebel** stellen ein, was gezeigt wird und wie stark die Strahlen in der Luft zu sehen sind. **Diese Ansicht merken** speichert die Kamera in der Show, damit die Bühne immer so aufgeht; **Zur gemerkten Ansicht** kehrt dorthin zurück.
 
+### Import aus Unity
+
+Übernimmt die VRSL-Lampen deiner VRChat-Welt, damit du sie nicht von Hand patchen und platzieren musst.
+
+1. **File > Aus Unity importieren > Skript speichern** und das Skript in deinem Unity-Projekt in einem Ordner namens `Editor` ablegen, zum Beispiel `Assets/Editor`.
+2. Deine Welt in Unity öffnen und **Nyrex Systems > Magic DMX Export** wählen. Lampen, Weltmodell oder beides anhaken und exportieren. Du bekommst eine `.nmdxunity`-Datei und mit Weltmodell daneben eine `.glb`-Datei.
+3. Im Import-Fenster **Datei wählen** drücken. Du siehst, wie viele Lampen gefunden wurden, bevor sich etwas ändert; **Importieren** patcht die neuen und platziert alle auf der 3D-Bühne.
+
+Eine Lampe, die auf demselben Universum und derselben Adresse schon gepatcht ist, behält ihren Namen und wird nur platziert. Mehrere Lampen mit gleicher Adresse, zum Beispiel gespiegelte Mover, werden ein Fixture, das an jeder Position angezeigt wird. Moving Heads bekommen ihre Pan- und Tilt-Richtung aus den VRSL-Einstellungen; bei festen Lampen die Richtung kurz prüfen und bei Bedarf korrigieren.
+
+Das Weltmodell bleibt auf diesem PC. Gäste einer Sitzung bekommen nie das Modell oder seinen Dateipfad, sie sehen nur die Lampen.
+
 ### Bühnenfenster auf einem zweiten Bildschirm
 
 **Eigenes Fenster** in der Ansicht, **Datei > Bühnenfenster öffnen** oder **Shift+F9** öffnet die 3D-Ansicht in einem eigenen Fenster. Zieh es auf einen zweiten Bildschirm und behalte das Programm auf dem Hauptbildschirm; **Vollbild** oder **F11** füllt diesen Bildschirm, **Esc** beendet das Vollbild. Schließen wie jedes andere Fenster. Das Fenster hat seine eigene Kamera, Tab und Fenster können also verschiedene Ansichten zeigen.
+
+## Blind-Modus
+
+Mit **BLIND** in der Leiste oben bereitest du etwas vor, ohne dass es jemand merkt. Die Ausgabe läuft genau so weiter, wie sie ist. Du arbeitest an einem Entwurf: Fixtures, Funktionen, Konsole und Shows ändern, Looks starten und sie auf der 3D-Bühne und im Monitor ansehen. Das alles ist nur hier zu sehen.
+
+Eine gelbe Leiste zeigt, dass der Blind-Modus an ist:
+
+- **Änderungen übernehmen** setzt deine Änderungen in die Live-Show. Was gerade läuft, läuft weiter.
+- **Übernehmen und zeigen** blendet zusätzlich die Ausgabe auf den vorbereiteten Look über. Die Zeit daneben ist die Überblendzeit.
+- **Verwerfen** beendet den Blind-Modus und wirft den Entwurf weg.
+
+BLACKOUT, Grand Master und ALLES STOPP bleiben immer live, genauso MIDI-Controller, OSC und die Web-Fernbedienung. In einer Sitzung sehen die anderen weder deinen Entwurf noch deinen Mauszeiger, solange du im Blind-Modus bist.
+
+## Sitzung
+
+Mehrere PCs arbeiten gleichzeitig an derselben Show. Die Show bleibt auf dem PC des **Hosts**, und nur dieser PC sendet DMX. Die anderen sind **Gäste**: Sie öffnen die Sitzung in ihrem eigenen Nyrex Magic DMX und sehen und benutzen dieselbe Show.
+
+### Eine Sitzung starten
+
+1. Oben rechts **Sitzung** drücken und deinen Namen eintragen.
+2. Wählen, wie die anderen dich erreichen: **Über das Internet** öffnet einen kostenlosen Cloudflare-Tunnel auf deinem PC und gibt dir einen Link, ohne Portfreigabe und ohne Konto. **Im eigenen Netzwerk** ist für PCs im selben Netzwerk. Beides kann an sein.
+3. Einstellen, was neue Gäste dürfen, und **Sitzung starten** drücken.
+4. **Einladung kopieren** kopiert Link und Passwort. Schick das den Leuten, die du einladen willst.
+
+Für die erste Sitzung über das Internet lädt das Programm einmalig das kleine Programm cloudflared von Cloudflare und prüft es. Es läuft nur, solange die Sitzung offen ist. Der Link ist bei jeder Sitzung ein anderer. Cloudflare bietet diese Tunnel kostenlos und ohne Garantie an; ist der Tunnel weg, läuft die Show auf deinem PC einfach weiter.
+
+### Beitreten
+
+**Sitzung** drücken, unter **Sitzung beitreten** die Einladung oder den Link einfügen, Passwort und Namen eintragen und **Beitreten** drücken. Der Host sieht deinen Namen und nimmt dich an. Deine eigene Show wird zur Seite gelegt und ist wieder offen, sobald du die Sitzung verlässt.
+
+Beide PCs brauchen die gleiche Version des Programms.
+
+### Zusammen arbeiten
+
+- Jede Person hat eine Farbe, der Host ist orange. Du siehst die Mauszeiger der anderen mit ihrem Namen, und Striche über den Tabs zeigen, wer wo arbeitet.
+- Was jemand gerade verschiebt oder ausfüllt, bekommt einen Rahmen in seiner Farbe und ist für die anderen gesperrt, bis er loslässt.
+- **Strg+Z** nimmt nur deine eigenen Änderungen zurück. Der Änderungsverlauf zeigt, wer was geändert hat.
+- Ein Gast kann mit seinem eigenen MIDI-Controller die Show bedienen.
+
+### Passwort, Warteraum und Rechte
+
+- Ohne Passwort kommt niemand rein. Nach 5 falschen Versuchen ist die Adresse eine Minute gesperrt.
+- Mit dem richtigen Passwort landet die Person im Warteraum. Erst wenn du **Annehmen** drückst, sieht sie etwas. Die Rechte wählst du direkt dort.
+- **Zuschauen** sieht alles und ändert nichts, **Bedienen** benutzt Buttons, Fader und Shows, **Bearbeiten** ändert auch die Show. Unter **Details** stellst du jedes Recht einzeln ein, zum Beispiel BLACKOUT oder die Ein- und Ausgänge. Die Rechte lassen sich jederzeit ändern.
+- **Rauswerfen** beendet die Verbindung sofort. Dieser PC kommt nicht mehr in die Sitzung, und du kannst gleich ein neues Passwort setzen.
+- Alles, was übertragen wird, ist mit einem Schlüssel aus dem Passwort verschlüsselt, auch im Cloudflare-Tunnel.
+- Dateien, Programmeinstellungen und das Bühnenmodell sind für Gäste immer gesperrt. Von Audiodateien sehen sie nur den Namen, und Ausgänge mit ihren Adressen nur, wenn du es erlaubst.
+
+### Ersatz-PC
+
+Ein zweiter PC im selben Netzwerk kann übernehmen, wenn der PC des Hosts ausfällt. Auf diesem PC **Als Ersatz-PC beitreten** anhaken. Er läuft bei der Show mit allen laufenden Funktionen mit, sendet aber nicht.
+
+Ist der PC des Hosts 3 Sekunden weg, sendet der Ersatz-PC DMX und macht an derselben Stelle weiter. Mit **Lokale Ausgaben an den PC des Hosts senden** gehen Ausgaben an 127.0.0.1 an die Netzwerkadresse des Host-PCs. Das hilft, wenn dort nur das Programm abgestürzt ist und VRChat noch läuft. Ist die automatische Übernahme aus, drückst du selbst auf **Übernehmen**.
+
+Startet das Programm auf dem PC des Hosts wieder, sendet es nicht, solange der Ersatz-PC sendet. **Steuerung zurückholen** gibt die Ausgabe ohne Lücke in der Show zurück. Beendet der Host die Sitzung normal, wird nichts übernommen.
 
 ## Web-Fernbedienung
 
@@ -515,6 +595,7 @@ Für jeden Kanal berechnet das Programm etwa 44-mal pro Sekunde einen Wert:
 - **F1**: Handbuch
 - **Strg+,**: Einstellungen
 - **Strg+N / Strg+O / Strg+S / Strg+Shift+S**: neu, öffnen, speichern, speichern unter
+- **Strg+Z / Strg+Y**: eigene Änderungen rückgängig machen und wiederholen, in jedem Tab
 - **Strg+B**: Blackout
 - **Shift+Esc**: alles stoppen
 - **Strg+T**: Tap-Tempo
@@ -575,6 +656,15 @@ MIDI-Controller, siehe das Kapitel Controller (MIDI).
 
 Schaltet die Web-Fernbedienung ein und aus, legt den Port (8787, solange kein anderes Programm ihn braucht) und die PIN fest und zeigt Adresse, QR-Code und wie viele Geräte verbunden sind. Siehe das Kapitel Web-Fernbedienung.
 
+### Sitzung
+
+Eine gemeinsame Sitzung starten, beitreten und verwalten, siehe das Kapitel Sitzung.
+
+### Leistung
+
+- **VRChat-Modus** gibt VRChat die Rechenleistung. Im Hintergrund wird das Fenster nur einmal pro Sekunde neu gezeichnet, das Bühnenfenster zehnmal pro Sekunde. Normalerweise schaltet er sich von selbst ein, wenn VRChat läuft; die Statusleiste zeigt es an. DMX, MIDI und OSC laufen immer mit voller Geschwindigkeit.
+- **Bilder pro Sekunde** für das Fenster und die 3D-Bühne. Wenn sich nichts bewegt, zeichnet das Programm von selbst weniger.
+
 ### Fehler und Konflikte
 
 Diese Seite listet Probleme, durch die etwas nicht funktionieren kann: überlappende Fixtures, Universen mit Fixtures aber ohne Ausgang, zwei Universen mit demselben Ziel, doppelt belegte Tasten, Buttons ohne Funktion, Effekte ohne passende Kanäle, Netzwerkfehler und mehr.
@@ -618,4 +708,6 @@ Für eine weitere oder bessere Sprache **Sprachvorlage erstellen** drücken, die
 - **Ein MIDI-Controller tut nichts**: Einstellungen > Controller prüfen. Er muss eingeschaltet sein und einen grünen Punkt zeigen, und Letzte Nachricht muss sich ändern, wenn du ein Pad drückst. Dann das Pad an ein Widget anlernen.
 - **Ein MIDI-Universum tut nichts**: Gerät und MIDI-Kanal unter Ein- / Ausgänge wählen, und darauf achten, dass dasselbe Gerät nicht auch unter Einstellungen > Controller eingeschaltet ist.
 - **Die Show-Zeitleiste bleibt dunkel**: prüfen, dass die Spur nicht stummgeschaltet ist (M) und die Clips Lampen haben; der Abspielkopf muss über einem Clip stehen.
+- **Ein Gast kann nicht beitreten**: Ist die Sitzung noch offen und der Link der aktuelle? Jeder Tunnel hat einen neuen Link. Im eigenen Netzwerk den Zugriff für private Netzwerke erlauben, falls Windows nach der Firewall fragt.
+- **Der Tunnel öffnet sich nicht**: Vielleicht blockiert eine Firewall cloudflared. Auf Erneut versuchen drücken oder die Sitzung im eigenen Netzwerk nutzen.
 - **Beim erneuten Starten passiert nichts**: das Programm ist schon offen; das offene Fenster kommt nach vorne.

@@ -14,10 +14,7 @@ pub struct State {
     drag_accum: Vec2,
     rename: Option<String>,
     pub preset_help: bool,
-    undo: Vec<Snapshot>,
-    redo: Vec<Snapshot>,
-    base: Option<Snapshot>,
-    was_edit: bool,
+    pub view: Option<(Rect, Pos2)>,
     clip: Vec<Widget>,
     pan: std::collections::HashMap<usize, Vec2>,
     panning: bool,
@@ -26,79 +23,15 @@ pub struct State {
     frame_children: Vec<(u32, Vec2)>,
 }
 
-type Snapshot = (VirtualConsole, Vec<Function>);
-
 const CLIP_TAG: &str = "NMDX-WIDGETS:";
 
-fn snapshot(app: &App) -> Snapshot {
-    (app.project.console.clone(), app.project.functions.clone())
-}
-
-fn restore(app: &mut App, s: Snapshot) {
-    app.project.console = s.0.clone();
-    app.project.functions = s.1.clone();
-    app.vc.base = Some(s);
-    if app.project.console.pages.is_empty() {
-        app.project.console.pages.push(ConsolePage { name: "Page 1".into(), widgets: Vec::new() });
-    }
-    app.vc.page = app.vc.page.min(app.project.console.pages.len() - 1);
+pub fn after_change(app: &mut App) {
     if let Some(id) = app.vc.selected {
         if find(app, id).is_none() {
             app.vc.selected = None;
         }
     }
     app.vc.drag_start = None;
-    app.touch();
-}
-
-fn undo(app: &mut App) {
-    if let Some(prev) = app.vc.undo.pop() {
-        let cur = snapshot(app);
-        app.vc.redo.push(cur);
-        restore(app, prev);
-    }
-}
-
-fn redo(app: &mut App) {
-    if let Some(next) = app.vc.redo.pop() {
-        let cur = snapshot(app);
-        app.vc.undo.push(cur);
-        restore(app, next);
-    }
-}
-
-fn track_history(app: &mut App, ctx: &egui::Context) {
-    if !app.vc.edit {
-        app.vc.was_edit = false;
-        return;
-    }
-    if !app.vc.was_edit {
-        app.vc.was_edit = true;
-        let cur = snapshot(app);
-        if app.vc.base.as_ref().map(|b| b.1 != cur.1).unwrap_or(false) {
-            app.vc.undo.clear();
-            app.vc.redo.clear();
-        }
-        app.vc.base = Some(cur);
-        return;
-    }
-    let busy = app.vc.drag_start.is_some() || ctx.wants_keyboard_input() || ctx.input(|i| i.pointer.any_down());
-    if busy {
-        return;
-    }
-    let cur = snapshot(app);
-    match &app.vc.base {
-        Some(b) if *b != cur => {
-            let prev = app.vc.base.replace(cur).unwrap_or_default();
-            app.vc.undo.push(prev);
-            if app.vc.undo.len() > 100 {
-                app.vc.undo.remove(0);
-            }
-            app.vc.redo.clear();
-        }
-        None => app.vc.base = Some(cur),
-        _ => {}
-    }
 }
 
 fn copy_selected(app: &mut App, ctx: &egui::Context) -> bool {
@@ -194,9 +127,6 @@ fn edit_keys(app: &mut App, ctx: &egui::Context) {
                             paste(app, None);
                         }
                     }
-                    egui::Key::Z if ctrl && modifiers.shift => redo(app),
-                    egui::Key::Z if ctrl => undo(app),
-                    egui::Key::Y if ctrl => redo(app),
                     egui::Key::Delete | egui::Key::Backspace if !ctrl && !modifiers.alt => delete_selected(app),
                     egui::Key::Escape if !modifiers.any() => app.vc.selected = None,
                     egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::ArrowUp | egui::Key::ArrowDown if !ctrl && !modifiers.alt => {
@@ -1230,7 +1160,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     canvas(app, ui);
     preset_help(app, ui.ctx());
     edit_keys(app, ui.ctx());
-    track_history(app, ui.ctx());
 }
 
 fn toolbar(app: &mut App, ui: &mut egui::Ui) {
@@ -1321,13 +1250,13 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
             }
             preset_menu(app, ui);
             ui.separator();
-            if theme::tip(ui.add_enabled(!app.vc.undo.is_empty(), egui::Button::new(t("vc.undo"))), &t("vc.undo"), "Ctrl+Z").clicked() {
-                undo(app);
+            if theme::tip(ui.add_enabled(app.can_undo(false), egui::Button::new(t("vc.undo"))), &t("vc.undo"), "Ctrl+Z").clicked() {
+                app.undo(false);
             }
-            if theme::tip(ui.add_enabled(!app.vc.redo.is_empty(), egui::Button::new(t("vc.redo"))), &t("vc.redo"), "Ctrl+Y / Ctrl+Shift+Z")
+            if theme::tip(ui.add_enabled(app.can_undo(true), egui::Button::new(t("vc.redo"))), &t("vc.redo"), "Ctrl+Y / Ctrl+Shift+Z")
                 .clicked()
             {
-                redo(app);
+                app.undo(true);
             }
             theme::hint(ui, &t("vc.edit_keys"));
             ui.separator();
@@ -1371,6 +1300,7 @@ fn canvas(app: &mut App, ui: &mut egui::Ui) {
         let (rect, bg) = ui.allocate_exact_size(ui.available_size(), Sense::click());
         app.vc.view_w = rect.width();
         let origin = rect.min - pan;
+        app.vc.view = Some((rect, origin));
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.set_clip_rect(rect.intersect(ui.clip_rect()));
             let painter = ui.painter().clone();
@@ -2114,7 +2044,7 @@ fn play_widget(app: &mut App, ui: &mut egui::Ui, w: &Widget, wr: Rect, running: 
                 });
             });
             if state.is_some() {
-                ui.ctx().request_repaint();
+                crate::perf::animate(ui.ctx());
             }
         }
         WidgetKind::Preset { preset, fixtures } => {

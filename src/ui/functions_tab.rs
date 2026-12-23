@@ -147,7 +147,7 @@ fn gallery(app: &mut App, ctx: &egui::Context) {
                 }
             });
         });
-        ui.ctx().request_repaint();
+        crate::perf::animate(ui.ctx());
     });
     app.fns.gallery = Some(f);
     if let Some(i) = pick {
@@ -921,7 +921,7 @@ fn preview(ui: &mut egui::Ui, app: &App, e: &EffectParams) {
             p.rect_stroke(cell, theme::R, Stroke::new(1.0_f32, theme::LINE()), egui::StrokeKind::Outside);
         }
     }
-    ui.ctx().request_repaint();
+    crate::perf::animate(ui.ctx());
 }
 
 fn collection_editor(app: &mut App, ui: &mut egui::Ui, fid: u32, members: &mut Vec<u32>) {
@@ -1064,7 +1064,7 @@ fn pixelmap_editor(app: &mut App, ui: &mut egui::Ui, fid: u32, pm: &mut PixelMap
         }
     }
     let _ = running;
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+    crate::perf::animate(ui.ctx());
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(t("px.brush")).color(theme::DIM()));

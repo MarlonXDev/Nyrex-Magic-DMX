@@ -1336,6 +1336,79 @@ pub struct StageFixture {
     pub beam: f32,
     #[serde(default)]
     pub hanging: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub invert_pan: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub invert_tilt: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tilt_offset: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<StagePlace>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StagePlace {
+    pub pos: [f32; 3],
+    pub rot: [f32; 3],
+    pub hanging: bool,
+    pub invert_pan: bool,
+    pub invert_tilt: bool,
+    pub tilt_offset: f32,
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+impl StageFixture {
+    pub fn at(fixture: u32, pos: [f32; 3]) -> Self {
+        Self {
+            fixture,
+            pos,
+            rot: [0.0; 3],
+            pan_range: pan_range(),
+            tilt_range: tilt_range(),
+            beam: beam_angle(),
+            hanging: false,
+            invert_pan: false,
+            invert_tilt: false,
+            tilt_offset: 0.0,
+            copies: Vec::new(),
+        }
+    }
+
+    pub fn turn(&self) -> glam::Mat4 {
+        use glam::{EulerRot, Mat4};
+        let r = Mat4::from_euler(EulerRot::YXZ, self.rot[0].to_radians(), self.rot[1].to_radians(), self.rot[2].to_radians());
+        if self.hanging {
+            r * Mat4::from_rotation_x(std::f32::consts::PI)
+        } else {
+            r
+        }
+    }
+
+    pub fn beam_dir(&self, pan: f32, tilt: f32) -> glam::Vec3 {
+        use glam::{Mat4, Vec3};
+        let sign = |b: bool| if b { -1.0 } else { 1.0 };
+        let pa = ((pan - 0.5) * self.pan_range * sign(self.invert_pan)).to_radians();
+        let ta = ((tilt - 0.5) * self.tilt_range * sign(self.invert_tilt) + self.tilt_offset).to_radians();
+        let local = Mat4::from_rotation_y(pa).transform_vector3(Mat4::from_rotation_x(ta).transform_vector3(Vec3::Y));
+        self.turn().transform_vector3(local)
+    }
+
+    pub fn copy_at(&self, p: &StagePlace) -> StageFixture {
+        StageFixture {
+            pos: p.pos,
+            rot: p.rot,
+            hanging: p.hanging,
+            invert_pan: p.invert_pan,
+            invert_tilt: p.invert_tilt,
+            tilt_offset: p.tilt_offset,
+            copies: Vec::new(),
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -1419,6 +1492,14 @@ impl Default for Project {
     }
 }
 
+pub const ID_SLOTS: u32 = 64;
+const NO_SLOT: u32 = u32::MAX;
+static ID_SLOT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(NO_SLOT);
+
+pub fn set_id_slot(slot: Option<u32>) {
+    ID_SLOT.store(slot.map(|s| s % ID_SLOTS).unwrap_or(NO_SLOT), std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Project {
     pub fn alloc_id(&mut self) -> u32 {
         let max = self
@@ -1432,7 +1513,12 @@ impl Project {
             .chain(self.shows.iter().flat_map(|s| s.tracks.iter().flat_map(|t| t.clips.iter().map(|c| c.id))))
             .max()
             .unwrap_or(0);
-        self.next_id = self.next_id.max(max + 1);
+        let mut next = self.next_id.max(max + 1);
+        let slot = ID_SLOT.load(std::sync::atomic::Ordering::Relaxed);
+        if slot != NO_SLOT {
+            next += (slot + ID_SLOTS - next % ID_SLOTS) % ID_SLOTS;
+        }
+        self.next_id = next;
         let id = self.next_id;
         self.next_id += 1;
         id

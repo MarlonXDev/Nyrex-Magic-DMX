@@ -136,6 +136,7 @@ impl Midi {
                             *l = Some((label.clone(), m, Instant::now()));
                         }
                         let _ = tx.send(m);
+                        crate::perf::wake();
                     }
                 },
                 (),

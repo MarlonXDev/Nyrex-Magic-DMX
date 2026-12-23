@@ -43,6 +43,12 @@ By default the program looks for a new version on every start and quietly every 
 - **Show timeline.** Plan a set of one, two or three hours like in a video editor: tracks with mute and lock, clips for scenes, chasers, effects and colors that you drag across time and tracks, fade handles, multi-select, cut, copy and paste, undo, snapping, zoom and scrubbing. Every clip shows a preview of its colors, levels or movement. Add the song as an audio track (MP3, WAV, FLAC, OGG, M4A) with its waveform, and the lights stay in time with the music. The show plays together with the live console.
 - **Virtual console.** Pages with buttons (toggle, flash, blackout, tap, next step), faders (intensity, channel level, Grand Master, BPM, effect speed), XY pads for moving heads with fan and saved positions, speed dials, clocks and countdowns, frames and solo frames, color pickers and cue lists. Every widget can get a hotkey and can be learned to a MIDI pad or fader, an OSC message or a DMX input. Pages are endless: move around with the right mouse button. Edit mode has copy, paste, duplicate, undo and redo.
 - **Presets.** Ready-made rows for brightness, colors, positions, movements and effects, or a complete preset page, built from the fixtures of your show. The last action wins, so presets and effects never block each other.
+- **Shared session.** Several PCs work on one show at the same time. Start a session, send the link and the password, and let people in from the waiting room. Everyone sees the mouse pointers of the others with name and color, what somebody is moving is locked for the rest, and Ctrl+Z only takes back your own changes. Over the internet it uses a Cloudflare tunnel that the program starts for you, no port forwarding and no account; in the same network it works without. Rights from Watch to Edit, removing guests, end-to-end encryption with the password. Only the PC of the host sends DMX.
+- **Blind mode.** Prepare changes and looks while the output stays exactly as it is, then apply them, on request with a fade.
+- **Backup PC.** A second PC in the network follows the show and takes over the output within seconds if the main PC fails.
+- **Versions and change history.** The show is saved in the background and earlier versions can be restored. The history shows who changed what, and every change can be taken back on its own.
+- **Made for running next to VRChat.** VRChat mode switches on by itself: in the background the program draws almost nothing, while DMX keeps running at 44 Hz with higher priority.
+- **Unity import.** An export script for Unity takes over the VRSL lights of your world with address, position and direction, and the world itself as a model for the 3D stage. The model stays on your PC, guests of a session only see the lights.
 - **Web remote.** Control the program from a phone, tablet or another PC in the same network, in the browser, nothing to install: console pages, cue lists with GO, show transport, a desk with faders for every light and the palettes, Grand Master, BPM and blackout. QR code to connect, PIN login, sidebar and keyboard shortcuts on a PC, Light, Dark and Midnight designs.
 - **MIDI controllers.** APC mini, Launchpad, X-Touch or any fader box: switch it on, teach the pads, and they light up while their function runs. A universe can also take MIDI in or send it out, like the MIDI plugin of QLC+.
 - **Outputs and inputs.** Art-Net, E1.31 (sACN, unicast or multicast), OSC, MIDI and loopback, several outputs per universe, as many universes as you need. Inputs can be mixed into a universe. An overview shows every universe, network adapter, MIDI device and loopback line, and whether your controllers are ready.
@@ -53,6 +59,10 @@ By default the program looks for a new version on every start and quietly every 
 
 <p align="center">
   <img src="docs/screenshot-stage.png" alt="The 3D stage with moving heads, washes and pars and their beams" width="100%">
+</p>
+
+<p align="center">
+  <img src="docs/screenshot-session.png" alt="A shared session: two people edit the console, with their mouse pointers, names and colors" width="100%">
 </p>
 
 <p align="center">
@@ -93,6 +103,7 @@ HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.
 | `Ctrl+,` | Settings |
 | `Ctrl+N` / `Ctrl+O` | New show / open a show |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / save as |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo your own changes, on every tab |
 | `Ctrl+Backspace` | Stop the last started function |
 | `Ctrl+G` / `Ctrl+Shift+G` | GO / back on the last used cue list |
 | `Ctrl+1` … `Ctrl+5` | Console page 1 to 5 |
@@ -100,9 +111,9 @@ HNode listens for Art-Net on port 6454. Nyrex Magic DMX sends Art-Net to `127.0.
 | `Shift+F9` | Open or close the stage window (`F11` there: full screen) |
 | `Space` / `Home` on the Show tab | Play or pause the show / back to the start |
 | `Ctrl` + mouse wheel on the Show tab | Zoom the timeline |
-| `Ctrl+K` / `Ctrl+Z` on the Show tab | Cut at the playhead / undo |
+| `Ctrl+K` on the Show tab | Cut at the playhead |
 | `F11` | Full screen |
-| `Ctrl+C` / `Ctrl+V` / `Ctrl+D` / `Ctrl+Z` | Copy, paste, duplicate, undo in the console edit mode |
+| `Ctrl+C` / `Ctrl+V` / `Ctrl+D` | Copy, paste, duplicate in the console edit mode |
 | Mouse wheel on a desk fader | Change the value (`Shift` for steps of 10) |
 | Double-click a desk fader | Release the channel |
 | Right-click a desk fader | Full, half, zero or release |
@@ -124,7 +135,7 @@ Needs a current stable Rust toolchain. The Windows setup is built with Inno Setu
 
 ## Third-party software
 
-Nyrex Magic DMX is written in Rust and uses [egui and eframe](https://github.com/emilk/egui), [serde](https://serde.rs), [roxmltree](https://github.com/RazrFalcon/roxmltree), [ureq](https://github.com/algesten/ureq) with [rustls](https://github.com/rustls/rustls), [midir](https://github.com/Boddlnagg/midir), [sha2](https://github.com/RustCrypto/hashes), [socket2](https://github.com/rust-lang/socket2), [if-addrs](https://github.com/messense/if-addrs), [rfd](https://github.com/PolyMeilex/rfd), [image](https://github.com/image-rs/image), [dirs](https://github.com/dirs-dev/dirs-rs) and [open](https://github.com/Byron/open-rs), all under MIT or Apache-2.0. QLC+ is a separate project by its own authors; Nyrex Magic DMX only reads its file formats. Art-Net™ is a trademark of Artistic Licence.
+Nyrex Magic DMX is written in Rust and uses [egui and eframe](https://github.com/emilk/egui), [serde](https://serde.rs), [roxmltree](https://github.com/RazrFalcon/roxmltree), [ureq](https://github.com/algesten/ureq) with [rustls](https://github.com/rustls/rustls), [tungstenite](https://github.com/snapview/tungstenite-rs), [spake2](https://github.com/RustCrypto/PAKEs) and [chacha20poly1305](https://github.com/RustCrypto/AEADs) for shared sessions, [midir](https://github.com/Boddlnagg/midir), [sha2](https://github.com/RustCrypto/hashes), [socket2](https://github.com/rust-lang/socket2), [if-addrs](https://github.com/messense/if-addrs), [rfd](https://github.com/PolyMeilex/rfd), [image](https://github.com/image-rs/image), [dirs](https://github.com/dirs-dev/dirs-rs) and [open](https://github.com/Byron/open-rs), all under MIT or Apache-2.0. For internet sessions the program downloads [cloudflared](https://github.com/cloudflare/cloudflared) (Apache-2.0) from Cloudflare when you agree to it; it is not part of the setup. QLC+ is a separate project by its own authors; Nyrex Magic DMX only reads its file formats. Art-Net™ is a trademark of Artistic Licence.
 
 ## License
 

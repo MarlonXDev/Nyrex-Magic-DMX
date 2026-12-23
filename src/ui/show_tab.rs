@@ -20,8 +20,8 @@ pub struct State {
     snap_init: bool,
     search: String,
     panning: bool,
-    undo: Vec<Vec<Show>>,
-    redo: Vec<Vec<Show>>,
+    pub view: Option<(Rect, f64, f32, f32)>,
+    pub clip_rects: Vec<(Rect, u32)>,
     clipboard: Vec<(usize, Clip)>,
     rename: Option<(usize, String)>,
     snap_line: Option<f64>,
@@ -379,11 +379,11 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui) {
         }
         ui.separator();
         ui.toggle_value(&mut app.show_ui.snap, t("show.snap")).on_hover_text(t("show.snap_tip"));
-        if ui.add_enabled(!app.show_ui.undo.is_empty(), egui::Button::new(t("vc.undo"))).on_hover_text("Ctrl+Z").clicked() {
-            undo(app, false);
+        if ui.add_enabled(app.can_undo(false), egui::Button::new(t("vc.undo"))).on_hover_text("Ctrl+Z").clicked() {
+            app.undo(false);
         }
-        if ui.add_enabled(!app.show_ui.redo.is_empty(), egui::Button::new(t("vc.redo"))).on_hover_text("Ctrl+Y").clicked() {
-            undo(app, true);
+        if ui.add_enabled(app.can_undo(true), egui::Button::new(t("vc.redo"))).on_hover_text("Ctrl+Y").clicked() {
+            app.undo(true);
         }
         if ui.button(t("show.split")).on_hover_text(t("show.split_tip")).clicked() {
             split_at_playhead(app);
@@ -469,12 +469,6 @@ fn keys(app: &mut App, ctx: &egui::Context) {
         seek(app, 0.0);
     }
     let cmd = egui::Modifiers::COMMAND;
-    let cmd_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
-    if ctx.input_mut(|i| i.consume_key(cmd_shift, egui::Key::Z) || i.consume_key(cmd, egui::Key::Y)) {
-        undo(app, true);
-    } else if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::Z)) {
-        undo(app, false);
-    }
     if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::K)) {
         split_at_playhead(app);
     }
@@ -700,24 +694,35 @@ fn clear_sel(app: &mut App) {
 }
 
 fn push_undo(app: &mut App) {
-    app.show_ui.undo.push(app.project.shows.clone());
-    if app.show_ui.undo.len() > 100 {
-        app.show_ui.undo.remove(0);
-    }
-    app.show_ui.redo.clear();
+    app.commit_now();
+    app.history.seal();
 }
 
-fn undo(app: &mut App, redo: bool) {
-    let item = if redo { app.show_ui.redo.pop() } else { app.show_ui.undo.pop() };
-    if let Some(shows) = item {
-        let cur = std::mem::replace(&mut app.project.shows, shows);
-        if redo {
-            app.show_ui.undo.push(cur);
-        } else {
-            app.show_ui.redo.push(cur);
-        }
-        clear_sel(app);
-        app.touch();
+impl State {
+    pub fn reset(&mut self) {
+        self.selected = None;
+        self.multi.clear();
+        self.drag = None;
+        self.track_sel = 0;
+        self.audio_sel = false;
+        self.audio_drag = None;
+        self.rename = None;
+    }
+
+    pub fn dragging(&self) -> Option<u32> {
+        self.drag.as_ref().filter(|d| !matches!(d.mode, Mode::Scrub | Mode::Marquee)).map(|d| d.clip)
+    }
+}
+
+pub fn after_change(app: &mut App) {
+    let ids: std::collections::HashSet<u32> =
+        app.project.shows.iter().flat_map(|s| s.tracks.iter()).flat_map(|t| t.clips.iter()).map(|c| c.id).collect();
+    app.show_ui.multi.retain(|id| ids.contains(id));
+    if app.show_ui.selected.map(|id| !ids.contains(&id)).unwrap_or(false) {
+        app.show_ui.selected = None;
+    }
+    if app.show_ui.drag.as_ref().map(|d| !matches!(d.mode, Mode::Scrub | Mode::Marquee) && !ids.contains(&d.clip)).unwrap_or(false) {
+        app.show_ui.drag = None;
     }
 }
 
@@ -1067,6 +1072,7 @@ fn timeline(app: &mut App, ui: &mut egui::Ui) {
     let track_y = |i: usize| tracks_top + i as f32 * TRACK_H - vs;
     let track_at = |y: f32| ((y - tracks_top + vs) / TRACK_H).floor();
     let bpm = app.engine.with(|s| s.bpm);
+    app.show_ui.view = Some((Rect::from_min_max(Pos2::new(lane_x, tracks_top), Pos2::new(rect.right(), bottom)), scroll, zoom, vs));
     let p = ui.painter_at(rect);
     p.rect_filled(rect, CornerRadius::ZERO, theme::n(20, 20, 23));
 
@@ -1112,6 +1118,7 @@ fn timeline(app: &mut App, ui: &mut egui::Ui) {
     let pointer = ui.input(|i| i.pointer.hover_pos());
     let (shift, ctrl_mod) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
     let mut hits: Vec<(Rect, u32, usize)> = Vec::new();
+    app.show_ui.clip_rects.clear();
     let mut head_actions: Vec<(usize, u8)> = Vec::new();
     let dragging_move = app.show_ui.drag.as_ref().map(|d| d.mode == Mode::Move).unwrap_or(false);
     for (ti, tr) in show.tracks.iter().enumerate() {
@@ -1215,6 +1222,7 @@ fn timeline(app: &mut App, ui: &mut egui::Ui) {
             }
             let r = Rect::from_min_max(Pos2::new(x0, y + 4.0), Pos2::new(x1.max(x0 + 3.0), y + TRACK_H - 4.0));
             hits.push((r, c.id, ti));
+            app.show_ui.clip_rects.push((r.intersect(lanes_clip), c.id));
             let sel = is_sel(app, c.id);
             let fill = clip_fill(app, c);
             let fill = if tr.mute { fill.gamma_multiply(0.35) } else { fill };
@@ -1413,7 +1421,7 @@ fn timeline(app: &mut App, ui: &mut egui::Ui) {
         if px > rect.right() - 40.0 || px < lane_x {
             app.show_ui.scroll = pos - (lane_w as f64 * 0.1) / zoom as f64;
         }
-        ui.ctx().request_repaint();
+        crate::perf::animate(ui.ctx());
     }
 
     let snap_px = 8.0;
@@ -1959,6 +1967,10 @@ fn set_audio(app: &mut App, path: String) {
 }
 
 fn pick_audio(app: &mut App) {
+    if app.ses.is_guest() {
+        app.notice(t("ses.audio_on_host"));
+        return;
+    }
     let file = rfd::FileDialog::new().add_filter(t("show.audio_files"), &AUDIO_EXT).pick_file();
     if let Some(f) = file {
         set_audio(app, f.to_string_lossy().to_string());
@@ -2148,8 +2160,13 @@ fn audio_lane(
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
         }
         crate::audio::Load::Failed(e) => {
-            let msg =
-                if std::path::Path::new(&path).exists() { tf("show.audio_failed", &[("e", e.clone())]) } else { t("show.audio_missing") };
+            let msg = if app.ses.is_guest() {
+                t("ses.audio_on_host")
+            } else if std::path::Path::new(&path).exists() {
+                tf("show.audio_failed", &[("e", e.clone())])
+            } else {
+                t("show.audio_missing")
+            };
             lp.text(Pos2::new(lane.left() + 8.0, lane.center().y), Align2::LEFT_CENTER, msg, FontId::proportional(11.5), theme::RED);
         }
     }

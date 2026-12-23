@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0] - 2026-12-23
+- New: Shared session: several PCs work on one show at the same time, over the internet with a link (Cloudflare tunnel, started from the program) or in the same network
+- New: Password, waiting room and rights for guests: Watch, Operate, Edit or every right on its own; guests can be removed at any time, and everything that is transferred is encrypted
+- New: Mouse pointers of the others with name and color, marks above the tabs, and a lock on whatever somebody is moving or typing in
+- New: Blind mode: prepare changes while the output stays as it is, then apply them, also with a fade to the prepared look
+- New: Backup PC in the same network: follows the show and takes over the output when the PC of the host fails
+- New: Import from Unity: VRSL lights with address, position and direction, and the world as a model for the 3D stage; the model stays on your PC
+- New: Automatic versions of the show with restore, and recovery after the program was not closed properly
+- New: Change history with time, person and change; single changes can be taken back without losing the newer ones
+- New: Undo and redo with Ctrl+Z and Ctrl+Y on every tab
+- New: VRChat mode and a settings page Performance: in the background the program draws almost nothing while VRChat is running, DMX keeps its full rate
+- New: Invert pan and Invert tilt for every light on the 3D stage
+- Changed: The window only draws as often as needed, which saves a lot of computing power, also when nothing moves
+- Changed: DMX output runs with higher priority and is not slowed down by Windows in the background
+- Changed: MIDI, OSC and DMX inputs react at once instead of with the next picture
+- Fix: The window redrew all the time because its title was set again in every picture
+
 ## [0.7.1] - 2026-12-15
 - Fix: Typing a PIN or changing the port no longer breaks the web remote; the PIN applies without a restart, a port change waits until typing stops, and a busy port is tried again automatically
 - New: Login screen for the web remote with PIN boxes, keypad and keyboard input, "Remember this device" and a short lock after 5 wrong tries

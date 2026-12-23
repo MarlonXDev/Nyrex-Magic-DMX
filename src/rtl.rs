@@ -2,6 +2,10 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use unicode_bidi::{BidiInfo, Level};
 
+pub fn one_line(text: &str) -> String {
+    text.lines().rev().map(|l| l.trim()).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 pub fn is_rtl(code: &str) -> bool {
     matches!(code, "ar" | "fa" | "ur" | "he")
 }

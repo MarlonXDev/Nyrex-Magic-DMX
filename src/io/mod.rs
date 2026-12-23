@@ -351,6 +351,9 @@ impl InputManager {
                         if let Ok(mut st) = state.lock() {
                             st.packets += 1;
                             if let Some(d) = st.data.get_mut(idx) {
+                                if d[c] != v {
+                                    crate::perf::input_changed();
+                                }
                                 d[c] = v;
                             }
                             if let Some(s) = st.seen.get_mut(idx) {
@@ -452,6 +455,7 @@ fn spawn_listener(
                             let v = m.value.unwrap_or(1.0);
                             if let Some(tx) = &events {
                                 let _ = tx.send(ControlEvent::Osc { path: m.path.clone(), value: v });
+                                crate::perf::wake();
                             }
                             let parts: Vec<&str> = m.path.trim_start_matches('/').split('/').collect();
                             if parts.len() == 3 && parts[1] == "dmx" {
@@ -463,6 +467,7 @@ fn spawn_listener(
                                                 if *line == u {
                                                     if let Some(d) = st.data.get_mut(*idx) {
                                                         d[c] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                                                        crate::perf::input_changed();
                                                     }
                                                     if let Some(s) = st.seen.get_mut(*idx) {
                                                         *s = Some(Instant::now());
@@ -490,6 +495,9 @@ fn apply(state: &SharedInput, map: &[(usize, u16)], universe: u16, data: &[u8]) 
         if *line == universe {
             if let Some(d) = st.data.get_mut(*idx) {
                 let n = data.len().min(512);
+                if d[..n] != data[..n] {
+                    crate::perf::input_changed();
+                }
                 d[..n].copy_from_slice(&data[..n]);
             }
             if let Some(s) = st.seen.get_mut(*idx) {

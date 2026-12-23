@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.8.0] - 2026-12-23
+- Neu: Gemeinsame Sitzung: mehrere PCs arbeiten gleichzeitig an einer Show, über das Internet mit einem Link (Cloudflare-Tunnel, direkt aus dem Programm gestartet) oder im selben Netzwerk
+- Neu: Passwort, Warteraum und Rechte für Gäste: Zuschauen, Bedienen, Bearbeiten oder jedes Recht einzeln; Gäste lassen sich jederzeit rauswerfen, und alles wird verschlüsselt übertragen
+- Neu: Mauszeiger der anderen mit Name und Farbe, Striche über den Tabs und eine Sperre auf allem, was jemand gerade verschiebt oder ausfüllt
+- Neu: Blind-Modus: Änderungen vorbereiten, während die Ausgabe gleich bleibt, und dann übernehmen, auch mit Überblendung auf den vorbereiteten Look
+- Neu: Ersatz-PC im selben Netzwerk: läuft bei der Show mit und übernimmt die Ausgabe, wenn der PC des Hosts ausfällt
+- Neu: Import aus Unity: VRSL-Lampen mit Adresse, Position und Richtung und die Welt als Modell für die 3D-Bühne; das Modell bleibt auf deinem PC
+- Neu: Automatische Versionen der Show zum Wiederherstellen, auch nachdem das Programm nicht richtig beendet wurde
+- Neu: Änderungsverlauf mit Uhrzeit, Person und Änderung; einzelne Änderungen lassen sich zurücknehmen, ohne die neueren zu verlieren
+- Neu: Rückgängig und Wiederholen mit Strg+Z und Strg+Y in jedem Tab
+- Neu: VRChat-Modus und eine Einstellungsseite Leistung: im Hintergrund zeichnet das Programm fast nichts, solange VRChat läuft, DMX behält die volle Rate
+- Neu: Pan umkehren und Tilt umkehren für jede Lampe auf der 3D-Bühne
+- Änderung: Das Fenster zeichnet nur noch so oft wie nötig und spart damit viel Rechenleistung, auch wenn sich nichts bewegt
+- Änderung: Die DMX-Ausgabe läuft mit höherer Priorität und wird im Hintergrund nicht mehr von Windows gebremst
+- Änderung: MIDI-, OSC- und DMX-Eingänge wirken sofort statt erst mit dem nächsten Bild
+- Fix: Das Fenster wurde ständig neu gezeichnet, weil sein Titel mit jedem Bild neu gesetzt wurde
+
 ## [0.7.1] - 2026-12-15
 - Fix: PIN eintippen oder Port ändern macht die Web-Fernbedienung nicht mehr kaputt; die PIN gilt ohne Neustart, ein Portwechsel wartet, bis du fertig getippt hast, und ein belegter Port wird automatisch erneut versucht
 - Neu: Login für die Web-Fernbedienung mit PIN-Kästchen, Ziffernfeld und Tastatureingabe, "Dieses Gerät merken" und einer kurzen Sperre nach 5 falschen Versuchen

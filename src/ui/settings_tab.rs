@@ -15,6 +15,8 @@ pub enum Page {
     Hotkeys,
     Controllers,
     Remote,
+    Session,
+    Performance,
     Diagnostics,
     About,
 }
@@ -41,6 +43,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             (Page::Hotkeys, "settings.hotkeys"),
             (Page::Controllers, "settings.controllers"),
             (Page::Remote, "settings.remote"),
+            (Page::Session, "ses.title"),
+            (Page::Performance, "perf.title"),
             (Page::Diagnostics, "settings.diagnostics"),
             (Page::About, "settings.about"),
         ] {
@@ -65,6 +69,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             Page::Updates => updates(app, ui),
             Page::Controllers => super::controllers::show(app, ui),
             Page::Remote => remote_page(app, ui),
+            Page::Session => super::session_page::page(app, ui),
+            Page::Performance => performance(app, ui),
             Page::About => about_page(app, ui),
         });
     });
@@ -587,6 +593,11 @@ const THIRD_PARTY: &[(&str, &str)] = &[
     ("rodio", "https://github.com/RustAudio/rodio"),
     ("cpal", "https://github.com/RustAudio/cpal"),
     ("Symphonia", "https://github.com/pdeljanov/Symphonia"),
+    ("tungstenite", "https://github.com/snapview/tungstenite-rs"),
+    ("rustls", "https://github.com/rustls/rustls"),
+    ("spake2", "https://github.com/RustCrypto/PAKEs"),
+    ("chacha20poly1305", "https://github.com/RustCrypto/AEADs"),
+    ("hkdf", "https://github.com/RustCrypto/KDFs"),
     ("tiny_http", "https://github.com/tiny-http/tiny-http"),
     ("qrcode", "https://github.com/kennytm/qrcode-rust"),
 ];
@@ -678,6 +689,49 @@ pub fn about(app: &mut App, ui: &mut egui::Ui) {
             app.overlay = Some(super::Overlay::Settings);
         }
     });
+}
+
+fn performance(app: &mut App, ui: &mut egui::Ui) {
+    ui.heading(t("perf.title"));
+    ui.add_space(2.0);
+    ui.add(egui::Label::new(RichText::new(t("perf.intro")).color(theme::DIM())).wrap());
+    ui.add_space(10.0);
+    let before = app.settings.clone();
+    egui::Grid::new("perf_grid").num_columns(2).spacing([16.0, 12.0]).show(ui, |ui| {
+        ui.label(t("perf.vrchat"));
+        ui.vertical(|ui| {
+            for m in settings::VrchatMode::ALL {
+                ui.radio_value(&mut app.settings.vrchat_mode, m, t(m.key()));
+            }
+            let on = app.settings.vrchat_mode.active();
+            ui.label(RichText::new(t(if on { "perf.vrchat_now_on" } else { "perf.vrchat_now_off" })).size(12.0).color(if on {
+                theme::GREEN
+            } else {
+                theme::DIM()
+            }));
+        });
+        ui.end_row();
+        ui.label(t("perf.ui_fps"));
+        ui.horizontal(|ui| {
+            for f in [20.0, 30.0, 60.0] {
+                ui.selectable_value(&mut app.settings.ui_fps, f, format!("{f:.0}"));
+            }
+            ui.label(RichText::new(t("perf.ui_fps_hint")).size(12.0).color(theme::DIM()));
+        });
+        ui.end_row();
+        ui.label(t("perf.stage_fps"));
+        ui.horizontal(|ui| {
+            for f in [15.0, 30.0, 60.0] {
+                ui.selectable_value(&mut app.settings.stage_fps, f, format!("{f:.0}"));
+            }
+        });
+        ui.end_row();
+    });
+    if app.settings != before {
+        app.settings.save();
+    }
+    ui.add_space(8.0);
+    theme::note(ui, &t("perf.dmx_note"));
 }
 
 fn remote_page(app: &mut App, ui: &mut egui::Ui) {

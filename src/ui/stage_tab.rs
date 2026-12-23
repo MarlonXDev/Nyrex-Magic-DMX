@@ -6,7 +6,7 @@ use crate::model::*;
 use crate::scene3d::MeshData;
 use eframe::egui_glow;
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Vec2};
-use glam::{EulerRot, Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec3, Vec4};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -27,12 +27,13 @@ impl Cam {
 
 pub struct State {
     pub window: bool,
+    pub window_focused: bool,
     renderer: Arc<Mutex<Renderer>>,
     job: Option<(String, Receiver<Result<Arc<MeshData>, String>>)>,
     loaded: Option<String>,
     info: Option<(usize, Vec3, Vec3)>,
     error: Option<String>,
-    selected: Option<u32>,
+    pub selected: Option<u32>,
     cam: Option<Cam>,
     cam_win: Option<Cam>,
     fps: (Option<Instant>, u32, f32),
@@ -59,6 +60,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             window: false,
+            window_focused: false,
             renderer: Arc::new(Mutex::new(Renderer::default())),
             job: None,
             loaded: None,
@@ -104,39 +106,14 @@ fn default_place(app: &App, f: &Fixture) -> StageFixture {
     let spacing = if mover { 1.6 } else { 1.1 };
     let x = (i - (n - 1.0) / 2.0) * spacing;
     if mover {
-        StageFixture {
-            fixture: f.id,
-            pos: [x, 6.0, -2.0],
-            rot: [0.0, 0.0, 0.0],
-            pan_range: 540.0,
-            tilt_range: 270.0,
-            beam: 12.0,
-            hanging: true,
-        }
+        StageFixture { beam: 12.0, hanging: true, ..StageFixture::at(f.id, [x, 6.0, -2.0]) }
     } else {
-        StageFixture {
-            fixture: f.id,
-            pos: [x, 5.0, 1.0],
-            rot: [0.0, -30.0, 0.0],
-            pan_range: 540.0,
-            tilt_range: 270.0,
-            beam: 28.0,
-            hanging: true,
-        }
+        StageFixture { rot: [0.0, -30.0, 0.0], beam: 28.0, hanging: true, ..StageFixture::at(f.id, [x, 5.0, 1.0]) }
     }
 }
 
 fn placement(app: &App, f: &Fixture) -> StageFixture {
     app.project.stage.fixtures.iter().find(|s| s.fixture == f.id).cloned().unwrap_or_else(|| default_place(app, f))
-}
-
-fn fixture_rot(s: &StageFixture) -> Mat4 {
-    let r = Mat4::from_euler(EulerRot::YXZ, s.rot[0].to_radians(), s.rot[1].to_radians(), s.rot[2].to_radians());
-    if s.hanging {
-        r * Mat4::from_rotation_x(std::f32::consts::PI)
-    } else {
-        r
-    }
 }
 
 struct Lamp {
@@ -153,17 +130,10 @@ struct Lamp {
 fn lamps(app: &App, out: &[[u8; 512]]) -> Vec<Lamp> {
     let mut v = Vec::with_capacity(app.project.fixtures.len());
     for f in &app.project.fixtures {
-        let s = placement(app, f);
-        let rot = fixture_rot(&s);
+        let main = placement(app, f);
         let mover = is_mover(f);
-        let mut local = Vec3::Y;
-        if mover {
-            let pan = read16(out, f, ChannelKind::Pan, ChannelKind::PanFine).unwrap_or(0.5);
-            let tilt = read16(out, f, ChannelKind::Tilt, ChannelKind::TiltFine).unwrap_or(0.5);
-            let pa = ((pan - 0.5) * s.pan_range).to_radians();
-            let ta = ((tilt - 0.5) * s.tilt_range).to_radians();
-            local = Mat4::from_rotation_y(pa).transform_vector3(Mat4::from_rotation_x(ta).transform_vector3(Vec3::Y));
-        }
+        let pan = read16(out, f, ChannelKind::Pan, ChannelKind::PanFine).unwrap_or(0.5);
+        let tilt = read16(out, f, ChannelKind::Tilt, ChannelKind::TiltFine).unwrap_or(0.5);
         let rgb = [ChannelKind::Red, ChannelKind::Green, ChannelKind::Blue].map(|k| read(out, f, k));
         let cmy = [ChannelKind::Cyan, ChannelKind::Magenta, ChannelKind::Yellow].map(|k| read(out, f, k));
         let mut color = if rgb.iter().any(|x| x.is_some()) {
@@ -180,18 +150,23 @@ fn lamps(app: &App, out: &[[u8; 512]]) -> Vec<Lamp> {
             color += Vec3::new(0.7, 1.0, 0.0) * read(out, f, ChannelKind::Lime).unwrap_or(0.0);
         }
         let dim = read(out, f, ChannelKind::Dimmer).unwrap_or(if rgb.iter().any(|x| x.is_some()) { 1.0 } else { 0.0 });
-        let pos = Vec3::from(s.pos);
-        let head = pos + rot.transform_vector3(Vec3::Y * if mover { 0.28 } else { 0.12 });
-        v.push(Lamp {
-            id: f.id,
-            pos,
-            head,
-            dir: rot.transform_vector3(local).normalize_or(Vec3::NEG_Y),
-            color: (color * dim).min(Vec3::splat(2.0)),
-            angle: s.beam.clamp(1.0, 80.0),
-            rot,
-            mover,
-        });
+        let color = (color * dim).min(Vec3::splat(2.0));
+        let copies: Vec<StageFixture> = main.copies.iter().map(|c| main.copy_at(c)).collect();
+        for s in std::iter::once(&main).chain(&copies) {
+            let rot = s.turn();
+            let pos = Vec3::from(s.pos);
+            let dir = if mover { s.beam_dir(pan, tilt) } else { rot.transform_vector3(Vec3::Y) };
+            v.push(Lamp {
+                id: f.id,
+                pos,
+                head: pos + rot.transform_vector3(Vec3::Y * if mover { 0.28 } else { 0.12 }),
+                dir: dir.normalize_or(Vec3::NEG_Y),
+                color,
+                angle: s.beam.clamp(1.0, 80.0),
+                rot,
+                mover,
+            });
+        }
     }
     v
 }
@@ -548,7 +523,13 @@ pub fn view(app: &mut App, ui: &mut egui::Ui, own_window: bool) {
         let card =
             Rect::from_center_size(Pos2::new(rect.center().x, rect.top() + 64.0), Vec2::new(520.0_f32.min(rect.width() - 20.0), 40.0));
         p.rect_filled(card, theme::R, Color32::from_black_alpha(170));
-        p.text(card.center(), Align2::CENTER_CENTER, t("stage.empty_hint"), FontId::proportional(12.0), Color32::from_white_alpha(210));
+        p.text(
+            card.center(),
+            Align2::CENTER_CENTER,
+            if app.ses.is_guest() { t("ses.stage_on_host") } else { t("stage.empty_hint") },
+            FontId::proportional(12.0),
+            Color32::from_white_alpha(210),
+        );
     }
     if resp.hovered() || resp.has_focus() {
         if let Some(id) = app.stage_ui.selected {
@@ -676,7 +657,13 @@ pub fn view(app: &mut App, ui: &mut egui::Ui, own_window: bool) {
     {
         app.stage_ui.window = !app.stage_ui.window;
     }
-    ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+    let focused = ui.input(|i| i.viewport().focused.unwrap_or(true));
+    let moving = app.last_moving.elapsed().as_millis() < 700;
+    if !focused && !own_window {
+        return;
+    }
+    let wait = crate::perf::stage_delay(focused, app.settings.vrchat_mode.active(), app.settings.stage_fps);
+    ui.ctx().request_repaint_after(if moving { wait } else { wait.max(std::time::Duration::from_millis(200)) });
 }
 
 fn step_title(ui: &mut egui::Ui, n: u8, title: &str) {
@@ -815,6 +802,10 @@ fn export_box(app: &mut App, ui: &mut egui::Ui) {
 
 fn model_panel(app: &mut App, ui: &mut egui::Ui) {
     step_title(ui, 1, &t("stage.step_model"));
+    if app.ses.is_guest() {
+        small(ui, t("ses.stage_on_host"));
+        return;
+    }
     small(ui, t("stage.step_model_text"));
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
@@ -1123,6 +1114,12 @@ fn lights_panel(app: &mut App, ui: &mut egui::Ui, out: &[[u8; 512]]) {
                     ui.label(RichText::new(t("stage.tilt_range")).color(theme::DIM())).on_hover_text(t("stage.range_tip"));
                     ui.add(egui::DragValue::new(&mut s.tilt_range).range(90.0..=360.0).speed(1.0).suffix("°"));
                     ui.end_row();
+                    ui.label(RichText::new(t("stage.invert_pan")).color(theme::DIM()));
+                    theme::switch(ui, &mut s.invert_pan);
+                    ui.end_row();
+                    ui.label(RichText::new(t("stage.invert_tilt")).color(theme::DIM()));
+                    theme::switch(ui, &mut s.invert_tilt);
+                    ui.end_row();
                 }
             });
             ui.add_space(4.0);
@@ -1176,6 +1173,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 }
 
 pub fn window(app: &mut App, ctx: &egui::Context) {
+    app.stage_ui.window_focused = false;
     if !app.stage_ui.window {
         return;
     }
@@ -1184,6 +1182,7 @@ pub fn window(app: &mut App, ctx: &egui::Context) {
         .with_inner_size([1280.0, 720.0])
         .with_min_inner_size([480.0, 270.0]);
     ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("nmdx_stage"), builder, |ctx, _class| {
+        app.stage_ui.window_focused = ctx.input(|i| i.viewport().focused.unwrap_or(false));
         if ctx.input(|i| i.key_pressed(egui::Key::F11)) {
             app.stage_ui.window_full = !app.stage_ui.window_full;
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(app.stage_ui.window_full));

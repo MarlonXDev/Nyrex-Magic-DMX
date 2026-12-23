@@ -2,6 +2,7 @@ use crate::effects;
 use crate::fixtures::ChannelKind;
 use crate::io::{ControlEvent, InputManager, OutputManager, SharedInput};
 use crate::model::{EffectGroup, FunctionBody, Project, RunOrder, SceneValue};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
@@ -99,7 +100,134 @@ pub struct RunInfo {
     pub releasing: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum LiveCmd {
+    Start(u32),
+    Stop(u32),
+    Flash(u32, bool),
+    Step(u32, i32),
+    Goto(u32, usize),
+    ShowPlay(u32, f64),
+    ShowPause,
+    ShowSeek(u32, f64),
+    ShowStop,
+    StopAll,
+    Beat(f32),
+}
+
+impl LiveCmd {
+    pub fn is_master(&self) -> bool {
+        matches!(self, LiveCmd::StopAll)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RunSnap {
+    fid: u32,
+    order: u64,
+    age: f64,
+    release: Option<(f32, f64)>,
+    level: f32,
+    parent: Option<u32>,
+    flash: bool,
+    step: usize,
+    prev: Option<usize>,
+    step_age: f64,
+    dir: i32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Values {
+    pub gm: f32,
+    pub blackout: bool,
+    pub bpm: f32,
+    pub programmer: Vec<Vec<(u16, u8)>>,
+    pub intensity: Vec<(u32, f32)>,
+    pub speed: Vec<(u32, f32)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ValuesDelta {
+    pub gm: Option<f32>,
+    pub blackout: Option<bool>,
+    pub bpm: Option<f32>,
+    pub programmer: Vec<(u16, u16, i16)>,
+    pub intensity: Vec<(u32, f32)>,
+    pub speed: Vec<(u32, f32)>,
+}
+
+impl ValuesDelta {
+    pub fn is_empty(&self) -> bool {
+        *self == ValuesDelta::default()
+    }
+    pub fn touches_master(&self) -> bool {
+        self.gm.is_some() || self.blackout.is_some()
+    }
+}
+
+impl Values {
+    pub fn delta(&self, new: &Values) -> ValuesDelta {
+        let mut d = ValuesDelta::default();
+        d.gm = (self.gm != new.gm).then_some(new.gm);
+        d.blackout = (self.blackout != new.blackout).then_some(new.blackout);
+        d.bpm = (self.bpm != new.bpm).then_some(new.bpm);
+        let empty = Vec::new();
+        for u in 0..self.programmer.len().max(new.programmer.len()) {
+            let a = self.programmer.get(u).unwrap_or(&empty);
+            let b = new.programmer.get(u).unwrap_or(&empty);
+            if a == b {
+                continue;
+            }
+            let ma: HashMap<u16, u8> = a.iter().copied().collect();
+            let mb: HashMap<u16, u8> = b.iter().copied().collect();
+            d.programmer.extend(b.iter().filter(|(c, v)| ma.get(c) != Some(v)).map(|(c, v)| (u as u16, *c, *v as i16)));
+            d.programmer.extend(a.iter().filter(|(c, _)| !mb.contains_key(c)).map(|(c, _)| (u as u16, *c, -1)));
+        }
+        let changed = |a: &[(u32, f32)], b: &[(u32, f32)]| -> Vec<(u32, f32)> {
+            let m: HashMap<u32, f32> = a.iter().copied().collect();
+            b.iter().filter(|(k, v)| m.get(k) != Some(v)).copied().collect()
+        };
+        d.intensity = changed(&self.intensity, &new.intensity);
+        d.speed = changed(&self.speed, &new.speed);
+        d
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub values: Values,
+    beat: f64,
+    runs: Vec<RunSnap>,
+    show: Option<(u32, bool, f64)>,
+    cue: Option<u32>,
+}
+
+impl Snapshot {
+    pub fn same_state(&self, o: &Snapshot) -> bool {
+        let run = |a: &RunSnap, b: &RunSnap| {
+            (a.fid, a.order, a.release.map(|r| r.0), a.parent, a.flash, a.step, a.prev, a.dir)
+                == (b.fid, b.order, b.release.map(|r| r.0), b.parent, b.flash, b.step, b.prev, b.dir)
+        };
+        self.values == o.values
+            && self.cue == o.cue
+            && self.show.map(|s| (s.0, s.1)) == o.show.map(|s| (s.0, s.1))
+            && self.show.map(|s| if s.1 { 0.0 } else { s.2 }) == o.show.map(|s| if s.1 { 0.0 } else { s.2 })
+            && self.runs.len() == o.runs.len()
+            && self.runs.iter().zip(&o.runs).all(|(a, b)| run(a, b))
+    }
+}
+
+struct Crossfade {
+    from: Vec<[u8; 512]>,
+    start: f64,
+    dur: f64,
+}
+
 pub struct Shared {
+    pub muted: bool,
+    pub no_inputs: bool,
+    log: Option<Vec<LiveCmd>>,
+    xfade: Option<Crossfade>,
     compiled: Option<Compiled>,
     runs: Vec<Run>,
     order: u64,
@@ -112,6 +240,7 @@ pub struct Shared {
     intensity: HashMap<u32, f32>,
     speed_mul: HashMap<u32, f32>,
     pub output: Vec<[u8; 512]>,
+    target: Vec<[u8; 512]>,
     pub fps: f32,
     pub rate: f32,
     pub osc_control_port: Option<u16>,
@@ -153,7 +282,220 @@ impl Shared {
         self.runs.iter().any(|r| r.fid == fid && matches!(r.state, RunState::On))
     }
 
+    fn note(&mut self, c: LiveCmd) {
+        if let Some(l) = self.log.as_mut() {
+            l.push(c);
+        }
+    }
+
+    pub fn set_log(&mut self, on: bool) {
+        self.log = on.then(Vec::new);
+    }
+
+    pub fn take_log(&mut self) -> Vec<LiveCmd> {
+        self.log.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    pub fn run_cmd(&mut self, c: LiveCmd) {
+        match c {
+            LiveCmd::Start(f) => self.start(f),
+            LiveCmd::Stop(f) => self.stop(f),
+            LiveCmd::Flash(f, on) => self.flash(f, on),
+            LiveCmd::Step(f, d) => self.step(f, d.clamp(-1000, 1000)),
+            LiveCmd::Goto(f, s) => self.goto_step(f, s),
+            LiveCmd::ShowPlay(id, p) if p.is_finite() => self.show_play(id, p),
+            LiveCmd::ShowSeek(id, p) if p.is_finite() => self.show_seek(id, p),
+            LiveCmd::ShowPlay(..) | LiveCmd::ShowSeek(..) => {}
+            LiveCmd::ShowPause => self.show_pause(),
+            LiveCmd::ShowStop => self.show_stop(),
+            LiveCmd::StopAll => self.stop_all(),
+            LiveCmd::Beat(b) => {
+                if b.is_finite() {
+                    self.bpm = b.clamp(30.0, 300.0);
+                }
+                self.beat_origin = self.time();
+            }
+        }
+    }
+
+    pub fn values(&self) -> Values {
+        let sorted = |m: &HashMap<u32, f32>| {
+            let mut v: Vec<(u32, f32)> = m.iter().map(|(k, v)| (*k, *v)).collect();
+            v.sort_by_key(|x| x.0);
+            v
+        };
+        Values {
+            gm: self.grand_master,
+            blackout: self.blackout,
+            bpm: self.bpm,
+            programmer: self
+                .programmer
+                .iter()
+                .map(|u| u.iter().enumerate().filter(|(_, v)| **v >= 0).map(|(c, v)| (c as u16, *v as u8)).collect())
+                .collect(),
+            intensity: sorted(&self.intensity),
+            speed: sorted(&self.speed_mul),
+        }
+    }
+
+    pub fn apply_delta(&mut self, d: &ValuesDelta) {
+        if let Some(g) = d.gm.filter(|g| g.is_finite()) {
+            self.grand_master = g.clamp(0.0, 1.0);
+        }
+        if let Some(b) = d.blackout {
+            self.blackout = b;
+        }
+        if let Some(b) = d.bpm.filter(|b| b.is_finite()) {
+            self.bpm = b.clamp(30.0, 300.0);
+        }
+        for (u, c, v) in &d.programmer {
+            self.set_programmer(*u as usize, *c as usize, u8::try_from(*v).ok());
+        }
+        for (f, v) in d.intensity.iter().filter(|x| x.1.is_finite()) {
+            self.set_intensity(*f, *v);
+        }
+        for (f, v) in d.speed.iter().filter(|x| x.1.is_finite()) {
+            self.set_speed(*f, *v);
+        }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let t = self.time();
+        Snapshot {
+            values: self.values(),
+            beat: (t - self.beat_origin) * self.bpm as f64 / 60.0,
+            runs: self
+                .runs
+                .iter()
+                .filter(|r| r.show_level.is_none())
+                .map(|r| RunSnap {
+                    fid: r.fid,
+                    order: r.order,
+                    age: t - r.start,
+                    release: match r.state {
+                        RunState::On => None,
+                        RunState::Releasing { from, since } => Some((from, t - since)),
+                    },
+                    level: r.level,
+                    parent: r.parent,
+                    flash: r.flash,
+                    step: r.step,
+                    prev: r.prev_step,
+                    step_age: t - r.step_start,
+                    dir: r.dir,
+                })
+                .collect(),
+            show: self.show.as_ref().map(|s| (s.id, s.playing, if s.playing { t - s.origin } else { s.pos })),
+            cue: self.last_cue,
+        }
+    }
+
+    pub fn apply_snapshot(&mut self, s: &Snapshot) {
+        const DRIFT: f64 = 0.15;
+        let t = self.time();
+        let near = |old: Option<f64>, new: f64| old.filter(|o| (o - new).abs() < DRIFT).unwrap_or(new);
+        let v = &s.values;
+        self.grand_master = v.gm;
+        self.blackout = v.blackout;
+        let same_bpm = self.bpm == v.bpm;
+        self.bpm = v.bpm;
+        let period = 60.0 / v.bpm.max(1.0) as f64;
+        let origin = t - s.beat * period;
+        if !same_bpm || (origin - self.beat_origin).abs() > 0.08 {
+            self.beat_origin = origin;
+        }
+        for (u, line) in self.programmer.iter_mut().enumerate() {
+            *line = [-1; 512];
+            for (c, x) in v.programmer.get(u).into_iter().flatten() {
+                if let Some(slot) = line.get_mut(*c as usize) {
+                    *slot = *x as i16;
+                }
+            }
+        }
+        self.intensity = v.intensity.iter().copied().collect();
+        self.speed_mul = v.speed.iter().copied().collect();
+        self.last_cue = s.cue;
+        let mut runs: Vec<Run> = Vec::with_capacity(s.runs.len());
+        for r in &s.runs {
+            let old = self.runs.iter().find(|o| o.fid == r.fid && o.show_level.is_none());
+            runs.push(Run {
+                fid: r.fid,
+                order: r.order,
+                start: near(old.map(|o| o.start), t - r.age),
+                state: match r.release {
+                    None => RunState::On,
+                    Some((from, age)) => RunState::Releasing { from, since: t - age },
+                },
+                level: old.map(|o| o.level).unwrap_or(r.level),
+                parent: r.parent,
+                flash: r.flash,
+                step: r.step,
+                prev_step: r.prev,
+                step_start: near(old.filter(|o| o.step == r.step).map(|o| o.step_start), t - r.step_age),
+                dir: r.dir,
+                show_level: None,
+            });
+            self.order = self.order.max(r.order);
+        }
+        let from_show: Vec<Run> = self.runs.iter().filter(|r| r.show_level.is_some()).cloned().collect();
+        runs.extend(from_show.into_iter().filter(|r| !s.runs.iter().any(|x| x.fid == r.fid)));
+        self.runs = runs;
+        self.show = s.show.map(|(id, playing, pos)| {
+            let old = self.show.as_ref().filter(|o| o.id == id && o.playing == playing);
+            ShowState { id, playing, origin: near(old.map(|o| o.origin), t - pos), pos }
+        });
+    }
+
+    pub fn switch_to(&mut self, s: &Snapshot) {
+        let on: Vec<u32> = s.runs.iter().filter(|r| r.release.is_none() && r.parent.is_none()).map(|r| r.fid).collect();
+        let now: Vec<u32> =
+            self.runs.iter().filter(|r| r.state == RunState::On && r.show_level.is_none() && r.parent.is_none()).map(|r| r.fid).collect();
+        for f in now.iter().filter(|f| !on.contains(f)) {
+            self.stop(*f);
+        }
+        for f in on.iter().filter(|f| !now.contains(f)) {
+            self.start(*f);
+        }
+        let mut d = self.values().delta(&s.values);
+        d.gm = None;
+        d.blackout = None;
+        self.apply_delta(&d);
+    }
+
+    pub fn crossfade_from(&mut self, from: Vec<[u8; 512]>, dur: f64) {
+        let start = self.time();
+        self.xfade = (dur > 0.01).then_some(Crossfade { from, start, dur });
+    }
+
+    fn crossfade(&mut self, c: &Compiled, t: f64) {
+        let Some(x) = &self.xfade else { return };
+        let a = ((t - x.start) / x.dur).clamp(0.0, 1.0) as f32;
+        for (o, f) in self.output.iter_mut().zip(&x.from) {
+            for (v, p) in o.iter_mut().zip(f) {
+                *v = (*p as f32 + (*v as f32 - *p as f32) * a).round() as u8;
+            }
+        }
+        for fx in c.fixtures.values() {
+            for (hi, lo) in [(fx.pan, fx.pan_fine), (fx.tilt, fx.tilt_fine)] {
+                let (Some(hi), Some(lo)) = (hi, lo) else { continue };
+                let (h, l) = (fx.base + hi, fx.base + lo);
+                let (Some(p), Some(o)) = (x.from.get(fx.universe), self.target.get(fx.universe)) else { continue };
+                if h >= 512 || l >= 512 {
+                    continue;
+                }
+                let wide = |b: &[u8; 512]| b[h] as f32 * 256.0 + b[l] as f32;
+                let v = (wide(p) + (wide(o) - wide(p)) * a).round() as u32;
+                self.output[fx.universe][h] = (v / 256).min(255) as u8;
+                self.output[fx.universe][l] = (v % 256) as u8;
+            }
+        }
+        if a >= 1.0 {
+            self.xfade = None;
+        }
+    }
+
     pub fn start(&mut self, fid: u32) {
+        self.note(LiveCmd::Start(fid));
         self.start_inner(fid, None, false, 0);
     }
 
@@ -205,6 +547,7 @@ impl Shared {
     }
 
     pub fn stop(&mut self, fid: u32) {
+        self.note(LiveCmd::Stop(fid));
         self.stop_inner(fid, false, 0);
     }
 
@@ -237,6 +580,7 @@ impl Shared {
     }
 
     pub fn flash(&mut self, fid: u32, on: bool) {
+        self.note(LiveCmd::Flash(fid, on));
         if on {
             self.start_inner(fid, None, true, 0);
         } else {
@@ -254,12 +598,14 @@ impl Shared {
     }
 
     pub fn show_play(&mut self, id: u32, pos: f64) {
+        self.note(LiveCmd::ShowPlay(id, pos));
         let t = self.time();
         self.runs.retain(|r| r.show_level.is_none());
         self.show = Some(ShowState { id, playing: true, origin: t - pos.max(0.0), pos: pos.max(0.0) });
     }
 
     pub fn show_pause(&mut self) {
+        self.note(LiveCmd::ShowPause);
         let t = self.time();
         if let Some(s) = self.show.as_mut() {
             if s.playing {
@@ -270,6 +616,7 @@ impl Shared {
     }
 
     pub fn show_seek(&mut self, id: u32, pos: f64) {
+        self.note(LiveCmd::ShowSeek(id, pos));
         let t = self.time();
         let pos = pos.max(0.0);
         self.runs.retain(|r| r.show_level.is_none());
@@ -321,6 +668,11 @@ impl Shared {
     }
 
     pub fn show_stop(&mut self) {
+        self.note(LiveCmd::ShowStop);
+        self.end_show();
+    }
+
+    fn end_show(&mut self) {
         self.show = None;
         self.runs.retain(|r| r.show_level.is_none());
     }
@@ -331,12 +683,12 @@ impl Shared {
             return;
         };
         let Some(show) = project.shows.iter().find(|s| s.id == st.id) else {
-            self.show_stop();
+            self.end_show();
             return;
         };
         let pos = if st.playing { t - st.origin } else { st.pos };
         if st.playing && pos >= show.length {
-            self.show_stop();
+            self.end_show();
             return;
         }
         let mut want: Vec<(u32, f32, f64)> = Vec::new();
@@ -394,10 +746,11 @@ impl Shared {
     }
 
     pub fn stop_all(&mut self) {
-        self.show_stop();
+        self.note(LiveCmd::StopAll);
+        self.end_show();
         let ids: Vec<u32> = self.runs.iter().map(|r| r.fid).collect();
         for id in ids {
-            self.stop(id);
+            self.stop_inner(id, false, 0);
         }
     }
 
@@ -416,8 +769,9 @@ impl Shared {
             return;
         }
         self.last_cue = Some(fid);
+        self.note(LiveCmd::Step(fid, delta));
         if !self.is_running(fid) {
-            self.start(fid);
+            self.start_inner(fid, None, false, 0);
             return;
         }
         let n = steps.len() as i32;
@@ -430,8 +784,9 @@ impl Shared {
 
     pub fn goto_step(&mut self, fid: u32, step: usize) {
         self.last_cue = Some(fid);
+        self.note(LiveCmd::Goto(fid, step));
         if !self.is_running(fid) {
-            self.start(fid);
+            self.start_inner(fid, None, false, 0);
         }
         let t = self.time();
         if let Some(r) = self.runs.iter_mut().find(|r| r.fid == fid) {
@@ -478,6 +833,7 @@ impl Shared {
             }
         }
         self.beat_origin = t;
+        self.note(LiveCmd::Beat(self.bpm));
     }
 
     pub fn running(&self) -> Vec<RunInfo> {
@@ -684,7 +1040,7 @@ impl Shared {
             self.runs[ri].step = next;
         }
         for f in finished {
-            self.stop(f);
+            self.stop_inner(f, false, 0);
         }
         for (u, inp) in inputs.iter().enumerate() {
             if let (Some(d), Some(o)) = (inp, out.get_mut(u)) {
@@ -719,6 +1075,10 @@ impl Shared {
                 self.output[u][c] = out[u][c].round().clamp(0.0, 255.0) as u8;
             }
         }
+        if self.xfade.is_some() {
+            self.target.clone_from(&self.output);
+            self.crossfade(&compiled, t);
+        }
         self.compiled = Some(compiled);
     }
 }
@@ -741,9 +1101,6 @@ fn write_scene(
     from: Option<&[SceneValue]>,
     a: f32,
 ) {
-    let lookup = |vals: &[SceneValue], fixture: u32, ch: u16| -> Option<u8> {
-        vals.iter().find(|v| v.fixture == fixture && v.channel == ch).map(|v| v.value)
-    };
     let mut emit = |fixture: u32, ch: u16, value: f32| {
         let Some(fx) = c.fixtures.get(&fixture) else { return };
         if ch as usize >= fx.len {
@@ -768,12 +1125,15 @@ fn write_scene(
             }
         }
         Some(prev) => {
+            let index =
+                |vals: &[SceneValue]| -> HashMap<(u32, u16), u8> { vals.iter().rev().map(|v| ((v.fixture, v.channel), v.value)).collect() };
+            let (old, new) = (index(prev), index(values));
             for v in values {
-                let p = lookup(prev, v.fixture, v.channel).unwrap_or(0) as f32;
+                let p = old.get(&(v.fixture, v.channel)).copied().unwrap_or(0) as f32;
                 emit(v.fixture, v.channel, p + (v.value as f32 - p) * a);
             }
             for p in prev {
-                if lookup(values, p.fixture, p.channel).is_none() {
+                if !new.contains_key(&(p.fixture, p.channel)) {
                     emit(p.fixture, p.channel, p.value as f32 * (1.0 - a));
                 }
             }
@@ -866,10 +1226,23 @@ pub struct Engine {
 
 impl Engine {
     pub fn start(project: Arc<Project>) -> (Engine, Receiver<ControlEvent>) {
+        Self::launch(project, false)
+    }
+
+    pub fn preview(project: Arc<Project>) -> Engine {
+        Self::launch(project, true).0
+    }
+
+    fn launch(project: Arc<Project>, passive: bool) -> (Engine, Receiver<ControlEvent>) {
         let (tx, rx) = channel();
         let mut inputs = InputManager::new(tx);
         let input = inputs.state.clone();
         let mut shared = Shared {
+            muted: passive,
+            no_inputs: passive,
+            log: None,
+            xfade: None,
+            target: Vec::new(),
             compiled: None,
             runs: Vec::new(),
             order: 0,
@@ -902,18 +1275,21 @@ impl Engine {
         let thread = std::thread::Builder::new()
             .name("dmx-engine".into())
             .spawn(move || {
+                crate::perf::boost_thread();
                 let mut outputs = OutputManager::default();
+                let empty: Arc<Project> = Arc::new(Project { universes: Vec::new(), ..Project::default() });
                 let mut next = Instant::now();
                 let mut frames = 0u32;
                 let mut fps_t = Instant::now();
                 while !stop2.load(Ordering::Relaxed) {
-                    let (universes, osc_port, rate) = {
+                    let (project, osc_port, rate, muted, no_inputs) = {
                         let s = s2.lock().unwrap_or_else(|e| e.into_inner());
-                        let u = s.compiled.as_ref().map(|c| c.project.universes.clone()).unwrap_or_default();
-                        (u, s.osc_control_port, s.rate)
+                        let p = s.compiled.as_ref().map(|c| c.project.clone()).unwrap_or_else(|| empty.clone());
+                        (p, s.osc_control_port.filter(|_| !s.no_inputs), s.rate, s.muted, s.no_inputs)
                     };
-                    outputs.configure(&universes);
-                    inputs.configure(&universes, osc_port);
+                    let universes = &project.universes;
+                    outputs.configure(if muted { &[] } else { universes });
+                    inputs.configure(if no_inputs { &[] } else { universes }, osc_port);
                     let mut ins: Vec<Option<[u8; 512]>> = vec![None; universes.len()];
                     let mut in_packets = 0;
                     if let Ok(st) = inputs.state.lock() {
@@ -999,6 +1375,11 @@ impl Drop for Engine {
 #[cfg(test)]
 pub fn test_shared(project: Project) -> Shared {
     let mut s = Shared {
+        muted: false,
+        no_inputs: false,
+        log: None,
+        xfade: None,
+        target: Vec::new(),
         compiled: None,
         runs: Vec::new(),
         order: 0,

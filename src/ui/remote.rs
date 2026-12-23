@@ -450,6 +450,12 @@ fn apply(app: &mut App, cmd: Cmd) {
     }
 }
 
+impl State {
+    pub fn watched(&self) -> bool {
+        self.server.as_ref().map(|s| s.active_clients() > 0).unwrap_or(false)
+    }
+}
+
 pub fn effective_pin(typed: &str, previous: &str) -> String {
     let t = typed.trim();
     match t.chars().count() {

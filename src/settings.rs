@@ -125,6 +125,81 @@ impl UpdateAction {
     }
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum VrchatMode {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl VrchatMode {
+    pub const ALL: [VrchatMode; 3] = [VrchatMode::Auto, VrchatMode::On, VrchatMode::Off];
+    pub fn key(self) -> &'static str {
+        match self {
+            VrchatMode::Auto => "perf.vrchat_auto",
+            VrchatMode::On => "perf.vrchat_on",
+            VrchatMode::Off => "perf.vrchat_off",
+        }
+    }
+    pub fn active(self) -> bool {
+        match self {
+            VrchatMode::Auto => crate::perf::vrchat_running(),
+            VrchatMode::On => true,
+            VrchatMode::Off => false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Default)]
+pub struct BackupAuth {
+    pub peer: u32,
+    pub token: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SessionSettings {
+    pub name: String,
+    pub client: String,
+    pub port: u16,
+    pub internet: bool,
+    pub lan: bool,
+    pub password: String,
+    pub rights: crate::session::rights::Rights,
+    pub max_guests: u32,
+    pub cursors: bool,
+    pub last_link: String,
+    pub takeover_auto: bool,
+    pub takeover_to_host: bool,
+    pub backup: Option<BackupAuth>,
+    pub resume: bool,
+    pub tunnel_ok: bool,
+}
+
+impl Default for SessionSettings {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            client: String::new(),
+            port: crate::session::DEFAULT_PORT,
+            internet: true,
+            lan: true,
+            password: String::new(),
+            rights: crate::session::rights::Rights::of(crate::session::rights::Role::Edit),
+            max_guests: 8,
+            cursors: true,
+            last_link: String::new(),
+            takeover_auto: true,
+            takeover_to_host: true,
+            backup: None,
+            resume: false,
+            tunnel_ok: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -160,6 +235,11 @@ pub struct Settings {
     pub web_port: u16,
     #[serde(default)]
     pub web_pin: String,
+    pub vrchat_mode: VrchatMode,
+    pub ui_fps: f32,
+    pub stage_fps: f32,
+    pub autosave_minutes: u32,
+    pub session: SessionSettings,
 }
 
 fn web_port() -> u16 {
@@ -197,6 +277,11 @@ impl Default for Settings {
             web_enabled: false,
             web_port: 8787,
             web_pin: String::new(),
+            vrchat_mode: VrchatMode::Auto,
+            ui_fps: 30.0,
+            stage_fps: 60.0,
+            autosave_minutes: 2,
+            session: SessionSettings::default(),
         }
     }
 }

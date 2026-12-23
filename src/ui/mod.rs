@@ -1,9 +1,11 @@
+mod blind;
 mod console;
 mod controllers;
 mod desk;
 mod fixtures_tab;
 mod functions_tab;
 mod handbook;
+mod history;
 pub mod icons;
 mod io_tab;
 mod monitor;
@@ -12,10 +14,13 @@ mod remote;
 #[cfg(test)]
 pub use remote::effective_pin as remote_pin;
 mod render3d;
+mod session;
+mod session_page;
 mod settings_tab;
 mod show_tab;
 mod stage_tab;
 pub mod theme;
+mod unity;
 
 use crate::changelog;
 use crate::conflicts::{self, Conflict};
@@ -51,10 +56,13 @@ pub enum Overlay {
     Settings,
     Handbook,
     About,
+    Versions,
+    History,
+    Unity,
 }
 
 impl Tab {
-    const ALL: [Tab; 8] = [Tab::Fixtures, Tab::Functions, Tab::Console, Tab::Desk, Tab::Io, Tab::Monitor, Tab::Show, Tab::Stage];
+    pub const ALL: [Tab; 8] = [Tab::Fixtures, Tab::Functions, Tab::Console, Tab::Desk, Tab::Io, Tab::Monitor, Tab::Show, Tab::Stage];
     fn key(self) -> &'static str {
         match self {
             Tab::Fixtures => "tab.fixtures",
@@ -86,6 +94,7 @@ pub enum Pending {
     Open(Option<PathBuf>),
     Quit,
     Import,
+    Restore(PathBuf),
 }
 
 pub struct App {
@@ -140,6 +149,29 @@ pub struct App {
     pub midi: crate::midi::Midi,
     midi_edge: std::collections::HashMap<(u8, u8), bool>,
     midi_leds: std::collections::HashMap<(u8, u8), u8>,
+    title: String,
+    pub base: Arc<Project>,
+    committed_rev: u64,
+    last_commit: std::time::Instant,
+    press: u64,
+    pressing: bool,
+    pub history: crate::history::History,
+    pub hist_ui: history::State,
+    versions: crate::versions::Store,
+    saved_rev: u64,
+    last_autosave: std::time::Instant,
+    pub recover: Option<crate::versions::Marker>,
+    pub blind: Option<Box<blind::Blind>>,
+    pub ses: session::State,
+    pub unity_ui: unity::State,
+    notices: Vec<(String, std::time::Instant)>,
+    last_moving: std::time::Instant,
+    last_look: u64,
+    want_blind: bool,
+    behind: bool,
+    drop_blind: bool,
+    blind_fade: f32,
+    blind_ask: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,6 +182,7 @@ pub enum HotkeyTarget {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext, open: Option<PathBuf>) -> Self {
+        crate::perf::attach(&cc.egui_ctx);
         let mut settings = Settings::load();
         crate::i18n::set_language(&settings.language);
         theme::set_mode(settings.theme.index());
@@ -218,6 +251,29 @@ impl App {
             midi: crate::midi::Midi::new(),
             midi_edge: Default::default(),
             midi_leds: Default::default(),
+            title: String::new(),
+            base: Arc::new(Project::default()),
+            committed_rev: 0,
+            last_commit: std::time::Instant::now(),
+            press: 0,
+            pressing: false,
+            history: Default::default(),
+            hist_ui: Default::default(),
+            versions: crate::versions::Store::start(),
+            saved_rev: 0,
+            last_autosave: std::time::Instant::now(),
+            recover: crate::versions::take_marker(),
+            blind: None,
+            ses: Default::default(),
+            unity_ui: Default::default(),
+            notices: Vec::new(),
+            last_moving: std::time::Instant::now(),
+            last_look: 0,
+            want_blind: false,
+            behind: false,
+            drop_blind: false,
+            blind_fade: 2.0,
+            blind_ask: false,
         };
         let names = app.settings.midi_inputs.clone();
         if !names.is_empty() {
@@ -256,6 +312,7 @@ impl App {
             if p == settings::recovery_path() {
                 app.path = None;
                 app.dirty = true;
+                app.recover = None;
                 let _ = std::fs::remove_file(&p);
             }
         }
@@ -284,6 +341,7 @@ impl App {
                 .ok();
         }
         app.sync_engine_settings();
+        session::resume(&mut app);
         diag::info(Category::App, format!("Nyrex Magic DMX {} started", update::VERSION));
         app
     }
@@ -291,6 +349,128 @@ impl App {
     pub fn touch(&mut self) {
         self.dirty = true;
         self.rev += 1;
+    }
+
+    pub fn notice(&mut self, text: String) {
+        self.notices.retain(|n| n.0 != text);
+        self.notices.push((text, std::time::Instant::now()));
+    }
+
+    pub fn author(&self) -> crate::history::Author {
+        let (id, name, color) = self.ses.me(&self.settings);
+        crate::history::Author { id, name, color }
+    }
+
+    fn commit(&mut self, force: bool) {
+        if self.rev == self.committed_rev || (!force && self.last_commit.elapsed().as_millis() < 80) {
+            return;
+        }
+        self.last_commit = std::time::Instant::now();
+        self.committed_rev = self.rev;
+        if crate::patch::soft_values(&self.base) != crate::patch::soft_values(&self.project) {
+            crate::patch::copy_soft(&self.project, Arc::make_mut(&mut self.base));
+        }
+        let fwd = crate::patch::diff_project(&self.base, &self.project);
+        if fwd.is_empty() {
+            return;
+        }
+        if let Some(allowed) = session::filter_own(self, &fwd) {
+            let mut p = (*self.base).clone();
+            crate::patch::apply_project(&mut p, &allowed);
+            p.next_id = self.project.next_id;
+            self.project = p;
+            self.rev += 1;
+            self.committed_rev = self.rev;
+            self.notice(t("ses.not_allowed"));
+            if allowed.is_empty() {
+                self.fix_selection();
+                return;
+            }
+            return self.record(allowed);
+        }
+        self.record(fwd);
+    }
+
+    fn record(&mut self, fwd: Vec<crate::patch::Op>) {
+        let back = crate::patch::diff_project(&self.project, &self.base);
+        let me = self.author();
+        self.history.record(me, &self.base, &self.project, fwd.clone(), back, if self.pressing { self.press } else { 0 });
+        self.base = Arc::new(self.project.clone());
+        session::share_ops(self, 0, fwd);
+    }
+
+    pub fn commit_now(&mut self) {
+        self.commit(true);
+    }
+
+    pub fn adopt(&mut self) {
+        self.fix_selection();
+        let fwd = crate::patch::diff_project(&self.base, &self.project);
+        self.base = Arc::new(self.project.clone());
+        self.dirty = true;
+        self.rev += 1;
+        self.committed_rev = self.rev;
+        session::share_ops(self, 0, fwd);
+    }
+
+    pub fn undo(&mut self, redo: bool) {
+        self.commit_now();
+        let me = self.author().id;
+        let ok = if redo { self.history.redo(me, &mut self.project) } else { self.history.undo(me, &mut self.project) };
+        if ok {
+            self.adopt();
+        }
+    }
+
+    pub fn can_undo(&self, redo: bool) -> bool {
+        let me = self.ses.me_id();
+        if redo {
+            self.history.can_redo(me)
+        } else {
+            self.history.can_undo(me) || self.rev != self.committed_rev
+        }
+    }
+
+    pub fn fix_selection(&mut self) {
+        self.vc.page = self.vc.page.min(self.project.console.pages.len().saturating_sub(1));
+        console::after_change(self);
+        show_tab::after_change(self);
+        if let Some(id) = self.fns.selected {
+            if self.project.function(id).is_none() {
+                self.fns.selected = None;
+            }
+        }
+        if let Some(id) = self.fx.selected {
+            if self.project.fixture(id).is_none() {
+                self.fx.selected = None;
+            }
+        }
+    }
+
+    fn autosave(&mut self) {
+        while let Ok(r) = self.versions.done.try_recv() {
+            if let Err(e) = r {
+                diag::error(Category::File, format!("autosave: {e}"));
+            }
+            self.hist_ui.refresh();
+        }
+        let every = self.settings.autosave_minutes;
+        if every == 0 || self.ses.is_guest() || !self.dirty || self.rev == self.saved_rev {
+            return;
+        }
+        if self.last_autosave.elapsed().as_secs() < every as u64 * 60 {
+            return;
+        }
+        self.write_version(crate::versions::Kind::Auto);
+    }
+
+    pub fn write_version(&mut self, kind: crate::versions::Kind) {
+        if self.ses.is_guest() {
+            return;
+        }
+        self.saved_rev = self.rev;
+        self.last_autosave = std::time::Instant::now();
+        self.versions.save(Arc::new(self.project.clone()), self.path.clone(), kind);
     }
 
     pub fn sync_engine_settings(&mut self) {
@@ -306,11 +486,22 @@ impl App {
         if self.rev != self.pushed_rev {
             self.pushed_rev = self.rev;
             self.engine.set_project(Arc::new(self.project.clone()));
-            self.conflicts = conflicts::check(&self.project);
+            self.conflicts = if self.ses.is_guest() { Vec::new() } else { conflicts::check(&self.project) };
+            crate::perf::watch_inputs(
+                self.learn.is_some()
+                    || self
+                        .project
+                        .console
+                        .pages
+                        .iter()
+                        .flat_map(|p| p.widgets.iter())
+                        .any(|w| matches!(w.input, Some(ExtInput::Dmx { .. }))),
+            );
         }
     }
 
     pub fn set_project(&mut self, p: Project, path: Option<PathBuf>) {
+        blind::discard(self);
         self.engine.with(|s| {
             s.stop_all();
             s.clear_programmer(None);
@@ -322,9 +513,17 @@ impl App {
         self.vc.page = 0;
         self.fns.selected = None;
         self.fx.selected = None;
+        self.show_ui.reset();
+        self.stage_ui.selected = None;
         self.rev += 1;
         self.push_project();
         self.engine.with(|s| s.stop_all());
+        self.history.clear();
+        self.base = Arc::new(self.project.clone());
+        self.committed_rev = self.rev;
+        self.saved_rev = self.rev;
+        self.last_autosave = std::time::Instant::now();
+        session::project_replaced(self);
     }
 
     pub fn open_path(&mut self, path: &std::path::Path) {
@@ -356,6 +555,13 @@ impl App {
     }
 
     pub fn save(&mut self, force_dialog: bool) -> bool {
+        if self.ses.is_guest() {
+            self.notice(t("ses.host_saves"));
+            return false;
+        }
+        if self.blind.is_some() {
+            return self.with_live(|a| a.save(force_dialog));
+        }
         let path = if force_dialog || self.path.is_none() {
             let name = format!("{}.{FILE_EXT}", if self.project.name.is_empty() { "show" } else { &self.project.name });
             match rfd::FileDialog::new().add_filter("Nyrex Magic DMX", &[FILE_EXT]).set_file_name(name).save_file() {
@@ -384,6 +590,8 @@ impl App {
             Ok(()) => {
                 self.path = Some(path.clone());
                 self.dirty = false;
+                self.write_version(crate::versions::Kind::Saved);
+                self.versions.clean();
                 self.settings.push_recent(&path.to_string_lossy());
                 self.settings.save();
                 diag::info(Category::File, format!("saved {}", path.display()));
@@ -397,8 +605,13 @@ impl App {
         }
     }
 
-    fn request(&mut self, p: Pending) {
-        if self.dirty {
+    pub fn request(&mut self, p: Pending) {
+        if self.ses.is_guest() && !matches!(p, Pending::Quit) {
+            self.notice(t("ses.leave_first"));
+            return;
+        }
+        let dirty = self.with_live(|a| a.dirty) || self.blind.is_some();
+        if dirty && !self.ses.is_guest() {
             self.pending = Some(p);
         } else {
             self.run_pending(p);
@@ -415,9 +628,24 @@ impl App {
                 }
             }
             Pending::Import => self.import_qlc(),
+            Pending::Restore(file) => self.restore_version(&file),
             Pending::Quit => {
                 self.allow_close = true;
             }
+        }
+    }
+
+    pub fn restore_version(&mut self, file: &std::path::Path) {
+        match std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| Project::from_json(&t)) {
+            Ok(p) => {
+                self.write_version(crate::versions::Kind::Before);
+                let path = self.path.clone();
+                self.set_project(p, path);
+                self.dirty = true;
+                self.overlay = None;
+                diag::info(Category::File, "an earlier version was restored");
+            }
+            Err(e) => self.message = Some((t("msg.open_failed"), e)),
         }
     }
 
@@ -497,6 +725,15 @@ impl App {
         if self.overlay.is_some() || ctx.wants_keyboard_input() {
             return;
         }
+        let cmd = egui::Modifiers::COMMAND;
+        if ctx.input_mut(|i| i.consume_key(cmd | egui::Modifiers::SHIFT, egui::Key::Z) || i.consume_key(cmd, egui::Key::Y)) {
+            self.undo(true);
+            return;
+        }
+        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::Z)) {
+            self.undo(false);
+            return;
+        }
         for e in &events {
             let egui::Event::Key { key, pressed, modifiers, repeat, .. } = e else { continue };
             if *repeat {
@@ -558,6 +795,18 @@ impl App {
     }
 
     pub fn global_action(&mut self, a: GlobalAction) {
+        let live = matches!(
+            a,
+            GlobalAction::Blackout
+                | GlobalAction::StopAll
+                | GlobalAction::GrandMasterUp
+                | GlobalAction::GrandMasterDown
+                | GlobalAction::GrandMasterFull
+                | GlobalAction::GrandMasterOff
+        );
+        if live && self.blind.is_some() {
+            return self.with_live(|x| x.global_action(a));
+        }
         match a {
             GlobalAction::Blackout => self.engine.with(|s| s.blackout = !s.blackout),
             GlobalAction::StopAll => {
@@ -917,12 +1166,15 @@ impl App {
                             egui::FontId::proportional(13.0),
                             if sel { theme::STRONG() } else { theme::DIM().lerp_to_gamma(theme::TEXT(), 0.5) },
                         );
+                        self.ses.tab_marks(ui.painter(), rect, tab as u8);
                         let r = theme::tip(r, &t(tab.key()), &t(tab.tip()));
                         if r.clicked() {
                             self.tab = tab;
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        session::badge(self, ui);
+                        ui.add_space(8.0);
                         let state = self.updater.get();
                         let label = match &state {
                             update::State::Available(_) => Some(t("update.badge")),
@@ -957,6 +1209,8 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| self.master_controls(ui));
             });
+        blind::bar(self, ctx);
+        session::bar(self, ctx);
     }
 
     fn menu_header(ui: &mut egui::Ui, text: &str, open: bool) -> egui::Response {
@@ -1070,9 +1324,18 @@ impl App {
             if Self::menu_item(ui, t("menu.save_as"), "Ctrl+Shift+S") {
                 action = Some(3);
             }
+            if Self::menu_item(ui, t("menu.versions"), "") {
+                action = Some(7);
+            }
+            if Self::menu_item(ui, t("menu.history"), "") {
+                action = Some(8);
+            }
             Self::menu_sep(ui);
             if Self::menu_item(ui, t("menu.import_qxw"), "") {
                 action = Some(4);
+            }
+            if Self::menu_item(ui, t("menu.import_unity"), "") {
+                action = Some(9);
             }
             Self::menu_sep(ui);
             let label = if self.stage_ui.window { t("menu.stage_window_close") } else { t("menu.stage_window") };
@@ -1104,6 +1367,13 @@ impl App {
             Some(4) => self.request(Pending::Import),
             Some(5) => self.overlay = Some(Overlay::Settings),
             Some(6) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+            Some(7) if self.ses.is_guest() => self.notice(t("ses.host_saves")),
+            Some(7) => {
+                self.hist_ui.refresh();
+                self.overlay = Some(Overlay::Versions);
+            }
+            Some(8) => self.overlay = Some(Overlay::History),
+            Some(9) => self.overlay = Some(Overlay::Unity),
             _ => {}
         }
     }
@@ -1134,6 +1404,9 @@ impl App {
             ),
             Overlay::Handbook => (t("menu.handbook"), egui::vec2(1120.0f32.min(screen.x - 80.0), 760.0f32.min(screen.y - 80.0))),
             Overlay::About => (t("menu.about"), egui::vec2(560.0, 330.0)),
+            Overlay::Versions => (t("ver.title"), egui::vec2(760.0f32.min(screen.x - 80.0), 560.0f32.min(screen.y - 80.0))),
+            Overlay::History => (t("hist.title"), egui::vec2(820.0f32.min(screen.x - 80.0), 600.0f32.min(screen.y - 80.0))),
+            Overlay::Unity => (t("uni.title"), egui::vec2(720.0f32.min(screen.x - 80.0), 560.0f32.min(screen.y - 80.0))),
         };
         let mut close = false;
         let frame = egui::Frame::new()
@@ -1175,6 +1448,9 @@ impl App {
                 Overlay::Settings => settings_tab::show(self, ui),
                 Overlay::Handbook => handbook::show(self, ui),
                 Overlay::About => settings_tab::about(self, ui),
+                Overlay::Versions => history::versions(self, ui),
+                Overlay::History => history::changes(self, ui),
+                Overlay::Unity => unity::show(self, ui),
             });
         });
         if close || (r.should_close() && self.capture_hotkey.is_none()) {
@@ -1183,6 +1459,14 @@ impl App {
     }
 
     fn master_controls(&mut self, ui: &mut egui::Ui) {
+        if self.blind.is_some() {
+            self.with_live(|a| a.master_controls_live(ui, true));
+        } else {
+            self.master_controls_live(ui, false);
+        }
+    }
+
+    fn master_controls_live(&mut self, ui: &mut egui::Ui, in_blind: bool) {
         let (blackout, mut gm, bpm, beat, running) =
             self.engine.with(|s| (s.blackout, s.grand_master, s.bpm, s.beat_phase(), s.running().iter().filter(|r| !r.releasing).count()));
         let mono = |s: String| RichText::new(s).monospace();
@@ -1238,6 +1522,13 @@ impl App {
             if theme::tip(ui.add(bo), &t("master.blackout"), &t("master.blackout_tip")).clicked() {
                 self.engine.with(|s| s.blackout = !s.blackout);
             }
+            if !in_blind {
+                ui.add_space(8.0);
+                let b = egui::Button::new(RichText::new(t("blind.button")).strong()).min_size(egui::vec2(72.0, 26.0));
+                if theme::tip(ui.add(b), &t("blind.button"), &t("blind.tip")).clicked() {
+                    self.want_blind = true;
+                }
+            }
         });
     }
 
@@ -1264,6 +1555,9 @@ impl App {
                     if inp > 0 {
                         ui.label(RichText::new(tf("status.inputs", &[("p", inp.to_string())])).size(12.0).color(theme::DIM()));
                     }
+                    if self.settings.vrchat_mode.active() {
+                        ui.label(RichText::new(t("status.vrchat")).size(12.0).color(theme::DIM())).on_hover_text(t("perf.vrchat_tip"));
+                    }
                     let (errs, warns) = diag::counts();
                     let issues = self.conflicts.iter().filter(|c| c.level != diag::Level::Info).count();
                     if errs + warns + issues > 0 {
@@ -1286,13 +1580,18 @@ impl App {
                             .and_then(|p| p.file_name())
                             .map(|s| s.to_string_lossy().to_string())
                             .unwrap_or_else(|| t("status.unsaved"));
-                        ui.label(RichText::new(format!("{}{}", name, if self.dirty { " •" } else { "" })).size(12.0));
+                        if self.ses.is_guest() {
+                            ui.label(RichText::new(self.ses.title()).size(12.0));
+                        } else {
+                            ui.label(RichText::new(format!("{}{}", name, if self.dirty { " •" } else { "" })).size(12.0));
+                        }
                     });
                 });
             });
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        history::recover_dialog(self, ctx);
         if let Some(p) = self.pending.take() {
             let mut choice = None;
             egui::Modal::new(egui::Id::new("unsaved")).show(ctx, |ui| {
@@ -1493,6 +1792,10 @@ impl App {
     }
 
     fn install_update(&mut self, ctx: &egui::Context, path: &std::path::Path) {
+        blind::discard(self);
+        if self.ses.is_guest() {
+            session::leave(self, None);
+        }
         if self.dirty {
             let rec = settings::recovery_path();
             if let Some(d) = rec.parent() {
@@ -1549,7 +1852,16 @@ impl App {
             theme::set_mode(self.settings.theme.index());
             theme::apply(ctx, self.settings.ui_scale);
         }
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.dirty {
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.press += 1;
+        }
+        self.pressing = ctx.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        let unsaved = (self.with_live(|a| a.dirty) || self.blind.is_some()) && !self.ses.is_guest();
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.ses.own_dirty() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            session::leave(self, None);
+            self.pending = Some(Pending::Quit);
+        } else if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && unsaved {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(Pending::Quit);
         }
@@ -1578,10 +1890,19 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
         }
         self.handle_keys(ctx);
-        self.handle_inputs();
-        show_tab::audio_sync(self);
-        remote::tick(self, ctx);
-        console::sync_markers(self);
+        self.with_live(|a| {
+            a.handle_inputs();
+            show_tab::audio_sync(a);
+            remote::tick(a, ctx);
+            session::tick(a, ctx);
+            console::sync_markers(a);
+        });
+        if self.blind.is_some() {
+            console::sync_markers(self);
+        }
+        if std::mem::take(&mut self.want_blind) {
+            blind::enter(self);
+        }
         let title = format!(
             "Nyrex Magic DMX – {}{}",
             self.path
@@ -1591,12 +1912,23 @@ impl App {
                 .unwrap_or_else(|| self.project.name.clone()),
             if self.dirty { " *" } else { "" }
         );
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        let title = if self.ses.is_guest() { format!("Nyrex Magic DMX – {}", self.ses.title()) } else { title };
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+        let view = ctx.input(|i| i.viewport().clone());
+        let minimized = view.minimized == Some(true);
+        if minimized && !self.stage_ui.window {
+            self.finish_frame(ctx);
+            return;
+        }
         self.background_check(ctx);
         self.update_bar(ctx);
         self.top_bar(ctx);
-        self.status_bar(ctx);
+        self.with_live(|a| a.status_bar(ctx));
         egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::PANEL()).inner_margin(egui::Margin::same(8))).show(ctx, |ui| {
+            self.ses.set_panel(ui.max_rect());
             match self.tab {
                 Tab::Fixtures => fixtures_tab::show(self, ui),
                 Tab::Functions => functions_tab::show(self, ui),
@@ -1611,8 +1943,83 @@ impl App {
         stage_tab::window(self, ctx);
         self.overlays(ctx);
         self.dialogs(ctx);
+        session::overlay(self, ctx);
+        self.show_notices(ctx);
+        self.finish_frame(ctx);
+    }
+
+    fn finish_frame(&mut self, ctx: &egui::Context) {
+        let released = !ctx.input(|i| i.pointer.any_down());
         self.push_project();
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        self.commit(released);
+        if self.blind.is_some() {
+            self.with_live(|a| {
+                a.push_project();
+                a.commit(true);
+            });
+        }
+        self.with_live(|a| a.autosave());
+        self.pace(ctx);
+    }
+
+    fn pace(&mut self, ctx: &egui::Context) {
+        let now = std::time::Instant::now();
+        let look = |s: &mut crate::engine::Shared| {
+            use std::hash::Hasher;
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for u in &s.output {
+                h.write(u);
+            }
+            h.write_u32(s.running().len() as u32);
+            h.write_u8(s.show_playing().is_some() as u8);
+            h.finish()
+        };
+        let l = self.engine.with(look);
+        if l != self.last_look {
+            self.last_look = l;
+            self.last_moving = now;
+        }
+        let view = ctx.input(|i| i.viewport().clone());
+        let s = crate::perf::Situation {
+            focused: view.focused.unwrap_or(true) || self.stage_ui.window_focused,
+            minimized: view.minimized == Some(true),
+            game: self.settings.vrchat_mode.active(),
+            moving: now.duration_since(self.last_moving).as_millis() < 600,
+            remote: self.remote.watched(),
+            fps: self.settings.ui_fps,
+        };
+        let mut d = crate::perf::frame_delay(s);
+        if self.rev != self.committed_rev {
+            d = d.min(std::time::Duration::from_millis(90));
+        }
+        let song = self.with_live(|a| {
+            let id = a.engine.with(|s| s.show_playing());
+            id.map(|id| a.project.shows.iter().any(|s| s.id == id && s.audio.is_some())).unwrap_or(false)
+        });
+        if song {
+            d = d.min(std::time::Duration::from_millis(200));
+        }
+        ctx.request_repaint_after(d.min(self.ses.delay()));
+    }
+
+    fn show_notices(&mut self, ctx: &egui::Context) {
+        self.notices.retain(|n| n.1.elapsed().as_secs() < 6);
+        if self.notices.is_empty() {
+            return;
+        }
+        egui::Area::new(egui::Id::new("notices"))
+            .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -40.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                for (text, _) in &self.notices {
+                    egui::Frame::new()
+                        .fill(theme::CARD_HI())
+                        .stroke(egui::Stroke::new(1.0_f32, theme::LINE()))
+                        .corner_radius(theme::R)
+                        .inner_margin(egui::Margin::symmetric(14, 8))
+                        .show(ui, |ui| ui.label(RichText::new(crate::rtl::one_line(text)).color(theme::STRONG())));
+                }
+            });
     }
 
     fn crash_ui(&mut self, ctx: &egui::Context) {
@@ -1698,6 +2105,10 @@ impl eframe::App for App {
         self.crash_ui(ctx);
     }
 
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.ses.guard_input(raw);
+    }
+
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if self.settings.update_action == crate::settings::UpdateAction::OnClose {
             if let Some(path) = self.updater.begin_install() {
@@ -1706,6 +2117,12 @@ impl eframe::App for App {
                 }
             }
         }
+        blind::discard(self);
+        session::shutdown(self);
+        if !self.ses.is_guest() {
+            self.versions.clean();
+        }
+        self.versions.finish();
         self.settings.save();
     }
 }

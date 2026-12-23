@@ -23,9 +23,11 @@ Blue underlined words are links. They jump to another chapter or open the tab th
 
 The top row holds the two menus and the work areas.
 
-- **File** has New show, Open, the recently opened shows, Save, Save as, the QLC+ show import, the stage window, Settings and Quit.
+- **File** has New show, Open, the recently opened shows, Save, Save as, Versions, Change history, the imports from QLC+ and Unity, the stage window, Settings and Quit.
 - **Help** opens this handbook and the About window.
 - The tabs **Fixtures**, **Functions**, **Virtual Console**, **Simple Desk**, **Inputs / Outputs**, **Monitor**, **Show** and **Stage** are the work areas. Hover over a tab to see what it is for.
+
+**Session** at the top right opens the shared session. When people are connected, it shows a colored square with the first letter of each name, and small marks above the tabs show where everybody is working.
 
 When a new version is out, a purple bar appears above the menus. **Update now** installs it, **What's new** shows the release notes, the X hides the bar until later (a small orange button at the top right brings it back).
 
@@ -40,6 +42,7 @@ The strip below the tabs is always visible:
 - **ACTIVE** shows how many functions are running.
 - **BLACKOUT** switches all dimmer and color channels to zero until you press it again. Positions and other channels stay where they are, so moving heads do not jump.
 - **STOP ALL** stops every running function.
+- **BLIND** starts the blind mode, see the chapter Blind mode.
 
 ### Status bar
 
@@ -56,6 +59,16 @@ A small **?** next to a heading explains that area. Hover over it, or over almos
 - **File > Save** (Ctrl+S) and **Save as** (Ctrl+Shift+S) write the show. If the show has no name yet, the file name becomes its name.
 - The last show opens again on the next start. You can switch that off in Settings > General.
 - Before an update installs, unsaved changes are kept and reopened after the restart.
+
+### Versions
+
+The program saves your show in the background, every 2 minutes when something has changed, and every time you press Save. **File > Versions** lists these versions with their time and size. Select one and press **Restore this version**; the current state is kept as a version first, so nothing is lost. The list also has the interval (1, 2, 5 or 10 minutes, or off) and **Save a version now**.
+
+Older versions are thinned out: the newest 30 stay, then one per hour for three days, then one per day for two months. If the program was not closed properly, the next start offers the last automatic version.
+
+### Change history and undo
+
+**Ctrl+Z** and **Ctrl+Y** work on every tab. **File > Change history** lists all changes since the show was opened, with time, person and what was changed. **Take back** undoes only this one change and keeps everything that came later; **Restore** brings it back.
 
 Only one copy of the program can run at the same time, so two copies never send different values to the same lights. Starting it a second time brings the open window to the front; a `.nmdx` file you double-click opens in that window.
 
@@ -475,9 +488,76 @@ Every fixture of the show appears in the 3D view and in the list, sorted into mo
 
 In the view, drag with the left mouse button to turn the camera, with the right one to move it, and zoom with the mouse wheel. **Front**, **Top**, **Side** and **Angle** jump to fixed views, a double-click on a light centers it. **Beams**, **Floor and grid**, **Light names** and **Haze** set what is shown and how strongly the beams show in the air. **Remember this view** saves the camera in the show, so the stage always opens like that; **Back to remembered view** returns to it.
 
+### Import from Unity
+
+Takes over the VRSL lights of your VRChat world, so you do not have to patch and place them by hand.
+
+1. **File > Import from Unity > Save script** and save the script in your Unity project in a folder called `Editor`, for example `Assets/Editor`.
+2. Open your world in Unity and choose **Nyrex Systems > Magic DMX Export**. Tick the lights, the world model or both, and export. You get a `.nmdxunity` file and, with the world model, a `.glb` file next to it.
+3. Press **Choose file** in the import window. You see how many lights were found before anything changes; **Import** patches the new ones and places all of them on the 3D stage.
+
+A light that is already patched on the same universe and address keeps its name and is only placed. Several lights with the same address, for example mirrored movers, become one fixture that is shown at every position. Moving heads get their pan and tilt direction from the VRSL settings; for static lights, check the direction and correct it if needed.
+
+The world model stays on this PC. Guests of a session never get the model or its file path, they only see the lights.
+
 ### Stage window on a second screen
 
 **Own window** in the view, **File > Open stage window** or **Shift+F9** opens the 3D view in its own window. Drag it onto a second screen and keep the program on the main screen; **Full screen** or **F11** fills that screen, **Esc** leaves full screen. Close the window like any other. The window has its own camera, so the tab and the window can show different views.
+
+## Blind mode
+
+With **BLIND** in the strip at the top you prepare something without anybody noticing. The output keeps running exactly as it is. You work on a draft: edit fixtures, functions, the console and shows, start looks and check them on the 3D stage and in the monitor. All of that is only visible here.
+
+A yellow bar shows that blind mode is on:
+
+- **Apply changes** puts your edits into the live show. What is running at the moment keeps running.
+- **Apply and show** also fades the output to the look you prepared. The time next to it is the fade time.
+- **Discard** leaves blind mode and throws the draft away.
+
+BLACKOUT, Grand Master and STOP ALL always stay live, and so do MIDI controllers, OSC and the web remote. In a session the others do not see your draft or your mouse pointer while you are in blind mode.
+
+## Session
+
+Several PCs work on the same show at the same time. The show stays on the PC of the **host**, and only that PC sends DMX. The others are **guests**: they open the session in their own Nyrex Magic DMX and see and use the same show.
+
+### Starting a session
+
+1. Press **Session** at the top right and enter your name.
+2. Choose how the others reach you: **Over the internet** opens a free Cloudflare tunnel on your PC and gives you a link, without port forwarding and without an account. **In your own network** is for PCs in the same network. Both can be on.
+3. Choose what new guests may do and press **Start session**.
+4. **Copy invitation** copies the link and the password. Send it to the people you want to invite.
+
+For the first internet session the program loads the small program cloudflared from Cloudflare once and checks it. It only runs while the session is open. The link changes with every session. Cloudflare offers these tunnels free of charge and without a guarantee; if the tunnel is gone, the show on your PC simply goes on.
+
+### Joining
+
+Press **Session**, paste the invitation or the link under **Join a session**, enter password and name and press **Join**. The host sees your name and lets you in. Your own show is put aside and opens again when you leave the session.
+
+Both PCs need the same version of the program.
+
+### Working together
+
+- Everybody has a color, the host is orange. You see the mouse pointers of the others with their names, and marks above the tabs show who works where.
+- What somebody is moving or typing in gets a frame in their color and is locked for the others until they let go.
+- **Ctrl+Z** only takes back your own changes. The change history shows who changed what.
+- A guest can use an own MIDI controller to operate the show.
+
+### Password, waiting room and rights
+
+- Nobody gets in without the password. After 5 wrong tries the address is locked for a minute.
+- With the right password a person is in the waiting room. Only when you press **Let in** do they see anything. You choose the rights right there.
+- **Watch** sees everything and changes nothing, **Operate** uses buttons, faders and shows, **Edit** also changes the show. Under **Details** you set every right yourself, for example BLACKOUT or the inputs and outputs. You can change the rights at any time.
+- **Remove** ends the connection at once. This PC cannot join the session again, and you can set a new password at the same time.
+- Everything that is transferred is encrypted with a key made from the password, also inside the Cloudflare tunnel.
+- Files, program settings and the stage model are never open to guests. They see audio files only with their name, and outputs with their addresses only if you allow it.
+
+### Backup PC
+
+A second PC in the same network can take over when the PC of the host fails. On that PC tick **Join as backup PC**. It follows the show with all running functions, but does not send.
+
+If the PC of the host is gone for 3 seconds, the backup PC sends DMX and continues at the same place. With **Send local outputs to the PC of the host** outputs to 127.0.0.1 go to the network address of the host PC, which helps when only the program crashed there and VRChat is still running. If automatic takeover is off, press **Take over** yourself.
+
+When the program starts again on the PC of the host, it does not send as long as the backup PC does. **Take control back** hands the output over without a gap in the show. If the host ends the session normally, nothing is taken over.
 
 ## Web remote
 
@@ -514,6 +594,7 @@ For every channel the program works out one value, about 44 times per second:
 - **F1**: handbook
 - **Ctrl+,**: settings
 - **Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S**: new, open, save, save as
+- **Ctrl+Z / Ctrl+Y**: undo and redo your own changes, on every tab
 - **Ctrl+B**: blackout
 - **Shift+Esc**: stop all
 - **Ctrl+T**: tap tempo
@@ -574,6 +655,15 @@ MIDI controllers, see the chapter Controllers (MIDI).
 
 Turns the web remote on and off, sets the port (8787 unless another program needs it) and the PIN, and shows the address, a QR code and how many devices are connected. See the chapter Web remote.
 
+### Session
+
+Start, join and manage a shared session, see the chapter Session.
+
+### Performance
+
+- **VRChat mode** gives the computing power to VRChat. In the background the window is redrawn only once per second, the stage window ten times per second. By default it switches on by itself when VRChat is running; the status bar shows it. DMX, MIDI and OSC always run at full speed.
+- **Frames per second** for the window and the 3D stage. When nothing moves, the program draws less by itself.
+
 ### Errors and conflicts
 
 This page lists problems that can stop something from working: overlapping fixtures, universes with fixtures but no output, two universes sending to the same target, keys used twice, buttons without a function, effects without fitting channels, network errors and more.
@@ -617,4 +707,6 @@ To add or improve a language, press **Create language template**, save the file 
 - **A MIDI controller does nothing**: check Settings > Controllers. It must be switched on and show a green dot, and Last message must change when you press a pad. Then teach the pad to a widget.
 - **A MIDI universe does nothing**: pick the device and the MIDI channel on Inputs / Outputs, and make sure the same device is not also switched on under Settings > Controllers.
 - **The show timeline stays dark**: check that the track is not muted (M) and that the clips have lights; the playhead must be over a clip.
+- **A guest cannot join**: is the session still open and the link the current one? Each tunnel has a new link. In your own network, allow access for private networks if Windows asks about the firewall.
+- **The tunnel does not open**: a firewall may block cloudflared. Press Try again, or use the session in your own network.
 - **Nothing happens when the program is started again**: it is already open; the open window comes to the front.
